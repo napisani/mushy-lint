@@ -1,21 +1,45 @@
 {
-  "lockHash": "2a936052a3c1237d55ad466cf772aeb0b695ca632c211c84993420653c3f74d9",
+  "lockHash": "a21ea650bf838a0d854151f0b39c64566d61cb3be9ca3202b59552e51afb025b",
   "packages": {
+    "@effect/platform-bun": {
+      "url": "https://registry.npmjs.org/@effect/platform-bun/-/platform-bun-4.2.1.tgz",
+      "hash": "sha512-Qlb5gRX487De7gpTTcBkpBhkLqbX2LLF9PXkXDXu1Ayz6FQ7pmWc6396aa/6tGbf1rcOl5ETlprzsGQXMOflMw=="
+    },
+    "@effect/platform-node-shared": {
+      "url": "https://registry.npmjs.org/@effect/platform-node-shared/-/platform-node-shared-4.2.1.tgz",
+      "hash": "sha512-c2dtjIuXQZ9O5NfizsFnV5ecIDGx/AekcS8dMXT1WVAf+hreBypVyYnpWYjkKqCxaJUqBfFkByJWsm8yruzsMQ=="
+    },
+    "@types/node": {
+      "url": "https://registry.npmjs.org/@types/node/-/node-26.6.3.tgz",
+      "hash": "sha512-dsqMQQoeTLqu9wynDD00q573mNzso3IdQOAfHRJqLCcmCFPoGo9A1bDpUcv/9tnKpErQWv9uKeGfl37EIS02Yg=="
+    },
+    "@types/ws": {
+      "url": "https://registry.npmjs.org/@types/ws/-/ws-8.18.2.tgz",
+      "hash": "sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w=="
+    },
     "argparse": {
       "url": "https://registry.npmjs.org/argparse/-/argparse-2.0.1.tgz",
       "hash": "sha512-8+9WqebbFzpX9OR+Wa6O29asIogeRMzcGtAINdpMHHyAg10f05aSFVBbcEqGf/PXw1EjAZ+q2/bEBg3DvurK3Q=="
+    },
+    "effect": {
+      "url": "https://registry.npmjs.org/effect/-/effect-4.2.1.tgz",
+      "hash": "sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw=="
     },
     "js-yaml": {
       "url": "https://registry.npmjs.org/js-yaml/-/js-yaml-5.4.2.tgz",
       "hash": "sha512-m+aqu+LwO1O6sIopafj8HUVl5aawITwZQe/yHpMCKjaWBaA/d07B/QdMb3529REftiU+RMMHL3Vlsw3hON7vWg=="
     },
+    "undici-types": {
+      "url": "https://registry.npmjs.org/undici-types/-/undici-types-8.9.0.tgz",
+      "hash": "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="
+    },
     "web-tree-sitter": {
       "url": "https://registry.npmjs.org/web-tree-sitter/-/web-tree-sitter-0.27.0.tgz",
       "hash": "sha512-XK08gj6RwTMQatAG7uVRP8MunqotL/XC19vHgkSPKmELgbGPBj4ECvB8haHOUnyj6ls2B8t42UTro14zxGgAHg=="
     },
-    "zod": {
-      "url": "https://registry.npmjs.org/zod/-/zod-4.6.5.tgz",
-      "hash": "sha512-v5l/aFXZQeai4awLbOpSoHecE9UiMrnfx75tEXLjNonXVARxQ5mOeipTjROUchszUNCqnE+hqAMujRsRHsut2Q=="
+    "ws": {
+      "url": "https://registry.npmjs.org/ws/-/ws-8.23.2.tgz",
+      "hash": "sha512-k8Zc7HsqpROHbKpQHKLrwhmxCjtQjinQaM0+9KTmMvwl+kKvLKS3DZWvJYcBVcc1bRX0lo9T0zgVwmmclQ9V7g=="
     }
   }
 }

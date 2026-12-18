@@ -1,7 +1,7 @@
-import { $ } from "bun";
+import { Effect, FileSystem } from "effect";
+import { runCommand } from "../src/command.ts";
+import { runTest, writeText } from "./helpers.ts";
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { changedLinesSince, listFiles, overlaps, parseUnifiedDiff } from "../src/git.ts";
 
@@ -46,28 +46,92 @@ describe("parseUnifiedDiff", () => {
   });
 });
 
+test("hunk content cannot change the reported file", () => {
+  const diff = [
+    "diff --git a/src/a.ts b/src/a.ts",
+    "--- a/src/a.ts",
+    "+++ b/src/a.ts",
+    "@@ -1 +1 @@",
+    "-old",
+    "+++ new header text",
+    "@@ -3 +3 @@",
+    "-old",
+    "+new",
+  ].join("\n");
+
+  expect(parseUnifiedDiff(diff)).toEqual(new Map([["src/a.ts", [{ start: 1, end: 1 }, { start: 3, end: 3 }]]]));
+});
+
+test(
+  "diff ignores user inter-hunk context settings",
+  runTest(function* () {
+    const cwd = yield* FileSystem.FileSystem.use((fs) =>
+      fs.makeTempDirectoryScoped({ prefix: "mushy-diff-settings-" })
+    );
+
+    const file = join(cwd, "source.ts");
+    yield* Effect.forEach([["init", "-q"], ["config", "diff.interHunkContext", "2"], [
+      "config",
+      "diff.suppressBlankEmpty",
+      "true",
+    ]], (args) => runCommand({ command: "git", cwd, args }));
+    yield* writeText(file, "before\n\nbefore\nstable\nstable\nstable\nbefore\n");
+    yield* runCommand({ command: "git", cwd, args: ["add", "-A"] });
+    yield* runCommand({
+      command: "git",
+      cwd,
+      args: ["-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "-qm", "base"],
+    });
+    yield* writeText(file, "after\n\nafter\nstable\nstable\nstable\nafter\n");
+    expect(yield* changedLinesSince({ cwd, ref: "HEAD" })).toEqual(
+      new Map([["source.ts", [{ start: 1, end: 1 }, { start: 3, end: 3 }, { start: 7, end: 7 }]]]),
+    );
+  }),
+);
+
+test(
+  "file discovery preserves a BOM character at the start of a filename",
+  runTest(function* () {
+    const cwd = yield* FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped({ prefix: "mushy-bom-path-" }));
+    yield* runCommand({ command: "git", cwd, args: ["init", "-q"] });
+    const file = "\uFEFFfixture.ts";
+    yield* writeText(join(cwd, file), "const value = 1;");
+    expect(yield* listFiles({ cwd, paths: [file] })).toEqual([file]);
+  }),
+);
+
 describe("changedLinesSince", () => {
-  test("reports paths relative to cwd regardless of the user's diff prefix config", async () => {
-    const repo = await mkdtemp(join(tmpdir(), "mushy-lint-git-"));
-    await $`git init -q && git config diff.mnemonicPrefix true && git config user.email t@t && git config user.name t`.cwd(repo);
-    await Bun.write(join(repo, "pkg/a.ts"), "one\ntwo\n");
-    await $`git add -A && git commit -qm init`.cwd(repo);
-    await Bun.write(join(repo, "pkg/a.ts"), "one\nTWO\nthree\n");
+  test(
+    "reports paths relative to cwd regardless of the user's diff prefix config",
+    runTest(function* () {
+      const repo = yield* FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped({ prefix: "mushy-lint-git-" }));
+      yield* Effect.forEach([
+        ["init", "-q"],
+        ["config", "diff.mnemonicPrefix", "true"],
+        ["config", "user.email", "t@t"],
+        ["config", "user.name", "t"],
+      ], (args) => runCommand({ command: "git", cwd: repo, args }));
+      yield* writeText(join(repo, "pkg/a.ts"), "one\ntwo\n");
+      yield* runCommand({ command: "git", cwd: repo, args: ["add", "-A"] });
+      yield* runCommand({ command: "git", cwd: repo, args: ["commit", "-qm", "init"] });
+      yield* writeText(join(repo, "pkg/a.ts"), "one\nTWO\nthree\n");
 
-    const changed = await changedLinesSince({ ref: "HEAD", cwd: join(repo, "pkg") });
-    expect(changed).toEqual(new Map([["a.ts", [{ start: 2, end: 3 }]]]));
-  });
+      const changed = yield* changedLinesSince({ ref: "HEAD", cwd: join(repo, "pkg") });
+      expect(changed).toEqual(new Map([["a.ts", [{ start: 2, end: 3 }]]]));
+    }),
+  );
 });
 
-test("file discovery preserves Unicode, quoted, and newline-containing paths", async () => {
-  const repo = await mkdtemp(join(tmpdir(), "mushy-paths-"));
-  try {
-    await $`git init -q`.cwd(repo);
+test(
+  "file discovery preserves Unicode, quoted, and newline-containing paths",
+  runTest(function* () {
+    const repo = yield* FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped({ prefix: "mushy-paths-" }));
+    yield* runCommand({ command: "git", cwd: repo, args: ["init", "-q"] });
     const paths = ["src/résumé.ts", 'src/a"b.ts', "src/line\nbreak.ts"];
-    await Promise.all(paths.map((path) => Bun.write(join(repo, path), "const value = 1;")));
-    expect((await listFiles({ cwd: repo, paths: ["src"] })).sort()).toEqual(paths.sort());
-  } finally { await rm(repo, { recursive: true, force: true }); }
-});
+    yield* Effect.forEach(paths, (path) => writeText(join(repo, path), "const value = 1;"));
+    expect((yield* listFiles({ cwd: repo, paths: ["src"] })).sort()).toEqual(paths.sort());
+  }),
+);
 
 describe("overlaps", () => {
   const ranges = [{ start: 11, end: 13 }];

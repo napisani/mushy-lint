@@ -28,6 +28,7 @@ function styleOf(text: string): CommentStyle {
   if (text.startsWith("//")) {
     return "line";
   }
+
   return text.startsWith("/**") ? "doc" : "block";
 }
 
@@ -35,6 +36,7 @@ function commentText(run: CommentRun): string {
   if (run.style === "line") {
     return run.nodes.map((n) => n.text.replace(/^\/\/\s?/, "")).join("\n");
   }
+
   return run.nodes[0].text
     .replace(/^\/\*\*?/, "")
     .replace(/\*\/$/, "")
@@ -46,11 +48,13 @@ function commentText(run: CommentRun): string {
 
 function isTrailing(node: Node): boolean {
   const previous = node.previousNamedSibling;
+
   return previous !== null && previous.type !== "comment" && previous.endPosition.row === node.startPosition.row;
 }
 
 function continuesRun(run: CommentRun, node: Node): boolean {
   const last = run.nodes[run.nodes.length - 1];
+
   return (
     run.style === "line" &&
     !isTrailing(run.nodes[0]) &&
@@ -65,13 +69,17 @@ function continuesRun(run: CommentRun, node: Node): boolean {
 function annotatedCode(first: Node, last: Node): Node | null {
   // A trailing comment annotates the code on its own line, not whatever follows.
   const previous = first.previousNamedSibling;
+
   if (previous && previous.type !== "comment" && previous.endPosition.row === first.startPosition.row) {
     return previous;
   }
+
   let next = last.nextNamedSibling;
+
   while (next?.type === "comment") {
     next = next.nextNamedSibling;
   }
+
   return next ?? enclosingOperation(first);
 }
 
@@ -80,14 +88,36 @@ function enclosingOperation(comment: Node): Node | null {
   for (let parent = comment.parent; parent && parent.type !== "program"; parent = parent.parent) {
     if (parent.type === "arrow_function" || parent.type === "function_expression") {
       const call = parent.parent?.type === "arguments" ? parent.parent.parent : null;
+
       return call?.type === "call_expression" ? call : parent;
     }
-    if (parent.type === "catch_clause" && parent.parent?.type === "try_statement") { return parent.parent; }
-    if (["function_declaration", "method_definition", "class_declaration", "if_statement", "for_statement", "for_in_statement", "while_statement", "do_statement", "switch_statement", "try_statement"].includes(parent.type)) {
+
+    if (parent.type === "catch_clause" && parent.parent?.type === "try_statement") {
+      return parent.parent;
+    }
+
+    if (
+      [
+        "function_declaration",
+        "method_definition",
+        "class_declaration",
+        "if_statement",
+        "for_statement",
+        "for_in_statement",
+        "while_statement",
+        "do_statement",
+        "switch_statement",
+        "try_statement",
+      ].includes(parent.type)
+    ) {
       return parent;
     }
-    if (parent.type === "statement_block" && parent.parent?.type === "program") { return parent; }
+
+    if (parent.type === "statement_block" && parent.parent?.type === "program") {
+      return parent;
+    }
   }
+
   return null;
 }
 
@@ -97,16 +127,20 @@ function inError(node: Node): boolean {
       return true;
     }
   }
+
   return false;
 }
 
 export function commentTargets(input: { file: string; tree: Tree }): CommentTarget[] {
   const runs: CommentRun[] = [];
+
   for (const node of input.tree.rootNode.descendantsOfType("comment")) {
     if (!node) {
       continue;
     }
+
     const current = runs[runs.length - 1];
+
     if (current && continuesRun(current, node)) {
       current.nodes.push(node);
     } else {
@@ -115,14 +149,17 @@ export function commentTargets(input: { file: string; tree: Tree }): CommentTarg
   }
 
   const targets: CommentTarget[] = [];
+
   for (const run of runs) {
     const comment = commentText(run);
     const first = run.nodes[0];
     const last = run.nodes[run.nodes.length - 1] ?? first;
     const code = annotatedCode(first, last);
+
     if (DIRECTIVE.test(comment)) {
       continue;
     }
+
     targets.push({
       kind: "comment",
       file: input.file,
@@ -136,5 +173,6 @@ export function commentTargets(input: { file: string; tree: Tree }): CommentTarg
       parseError: run.nodes.some(inError) || (code !== null && (code.hasError || inError(code))),
     });
   }
+
   return targets;
 }

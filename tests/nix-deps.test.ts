@@ -1,16 +1,22 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtemp, rm, symlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { Effect, FileSystem, Schema } from "effect";
 import { join } from "node:path";
-import { z } from "zod";
+import { captureCommand } from "../src/command.ts";
+import { readJson, runTest, stageScriptFixture, writeText } from "./helpers.ts";
 
-let cwd: string;
-beforeEach(async () => {
-  cwd = await mkdtemp(join(tmpdir(), "mushy-nix-deps-"));
-  await Bun.write(join(cwd, "scripts/generate-nix-deps.ts"), await Bun.file(new URL("../scripts/generate-nix-deps.ts", import.meta.url)).text());
-  await symlink(join(import.meta.dir, "../node_modules"), join(cwd, "node_modules"));
+const prepare = Effect.fnUntraced(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "mushy-nix-deps-" });
+
+  yield* stageScriptFixture(cwd, "generate-nix-deps.ts");
+
+  return cwd;
 });
-afterEach(async () => { await rm(cwd, { recursive: true, force: true }); });
+
+const Manifest = Schema.Struct({
+  lockHash: Schema.String,
+  packages: Schema.Record(Schema.String, Schema.Struct({ url: Schema.String, hash: Schema.String })),
+});
 
 const fixture = {
   workspaces: { "": { dependencies: { dep: "1.0.0" } } },
@@ -21,37 +27,78 @@ const fixture = {
   },
 };
 
-async function run(input: { check?: boolean } = {}) {
-  const process = Bun.spawn([Bun.which("bun") ?? "bun", join(cwd, "scripts/generate-nix-deps.ts"), ...(input.check ? ["--check"] : [])], {
-    cwd, stdout: "pipe", stderr: "pipe",
+function run(cwd: string, check = false) {
+  return captureCommand({
+    command: process.execPath,
+    cwd,
+    args: [join(cwd, "scripts/generate-nix-deps.ts"), ...(check ? ["--check"] : [])],
   });
-  const [code, stderr] = await Promise.all([process.exited, new Response(process.stderr).text()]);
-  return { code, stderr };
 }
 
-test("Nix dependencies include the runtime closure and preserve integrity hashes", async () => {
-  await Bun.write(join(cwd, "bun.lock"), JSON.stringify(fixture));
-  expect((await run()).code).toBe(0);
-  const manifest = z.object({ lockHash: z.string(), packages: z.record(z.string(), z.object({ url: z.string(), hash: z.string() })) }).parse(await Bun.file(join(cwd, "nix-deps.json")).json());
-  expect(Object.keys(manifest.packages)).toEqual(["child", "dep"]);
-  expect(manifest.packages.dep).toEqual({ url: "https://registry.npmjs.org/dep/-/dep-1.0.0.tgz", hash: "sha512-dep" });
-  expect((await run({ check: true })).code).toBe(0);
-  await Bun.write(join(cwd, "bun.lock"), `${JSON.stringify(fixture)}\n`);
-  const stale = await run({ check: true });
-  expect(stale.code).not.toBe(0);
-  expect(stale.stderr).toContain("manifest is stale");
-});
+test(
+  "Nix dependencies include the runtime closure and preserve integrity hashes",
+  runTest(function* () {
+    const cwd = yield* prepare();
+    yield* writeText(join(cwd, "bun.lock"), JSON.stringify(fixture));
+    expect((yield* run(cwd)).code).toBe(0);
+    const manifest = yield* readJson(Manifest, join(cwd, "nix-deps.json"));
+    expect(Object.keys(manifest.packages)).toEqual(["child", "dep"]);
+    expect(manifest.packages.dep).toEqual({
+      url: "https://registry.npmjs.org/dep/-/dep-1.0.0.tgz",
+      hash: "sha512-dep",
+    });
+    expect((yield* run(cwd, true)).code).toBe(0);
+    yield* writeText(join(cwd, "bun.lock"), `${JSON.stringify(fixture)}\n`);
+    const stale = yield* run(cwd, true);
+    expect(stale.code).not.toBe(0);
+    expect(stale.stderr).toContain("manifest is stale");
+  }),
+);
 
-test("platform-specific runtime packages require explicit packaging", async () => {
-  await Bun.write(join(cwd, "bun.lock"), JSON.stringify({ ...fixture, packages: { ...fixture.packages, dep: ["dep@1.0.0", "", { os: "darwin" }, "sha512-dep"] } }));
-  const result = await run();
-  expect(result.code).not.toBe(0);
-  expect(result.stderr).toContain("platform-specific packaging");
-});
+test(
+  "platform-specific runtime packages require explicit packaging",
+  runTest(function* () {
+    const cwd = yield* prepare();
+    yield* writeText(
+      join(cwd, "bun.lock"),
+      JSON.stringify({
+        ...fixture,
+        packages: { ...fixture.packages, dep: ["dep@1.0.0", "", { os: "darwin" }, "sha512-dep"] },
+      }),
+    );
+    const result = yield* run(cwd);
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain("platform-specific packaging");
+  }),
+);
 
-test("nested runtime versions cannot silently use the root version", async () => {
-  await Bun.write(join(cwd, "bun.lock"), JSON.stringify({ ...fixture, packages: { ...fixture.packages, "dep/child": ["child@1.0.0", "", {}, "sha512-child"] } }));
-  const result = await run();
-  expect(result.code).not.toBe(0);
-  expect(result.stderr).toContain("nested version packaging");
-});
+test(
+  "nested runtime versions cannot silently use the root version",
+  runTest(function* () {
+    const cwd = yield* prepare();
+    yield* writeText(
+      join(cwd, "bun.lock"),
+      JSON.stringify({
+        ...fixture,
+        packages: { ...fixture.packages, "dep/child": ["child@1.0.0", "", {}, "sha512-child"] },
+      }),
+    );
+    const result = yield* run(cwd);
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain("nested version packaging");
+  }),
+);
+
+test(
+  "invalid lockfile dependency keys cannot disappear during decoding",
+  runTest(function* () {
+    const cwd = yield* prepare();
+    yield* writeText(
+      join(cwd, "bun.lock"),
+      JSON.stringify({ ...fixture, workspaces: { "": { dependencies: { "dep ": "1.0.0" } } } }),
+    );
+    const result = yield* run(cwd);
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain('"dep "');
+  }),
+);

@@ -1,141 +1,211 @@
-import { z } from "zod";
-import type { Rule, Section, Target } from "./config.ts";
+import { type Effect, Schema } from "effect";
+import { Review, Target } from "./config.ts";
 
-export const EvidenceState = z.record(z.string(), z.array(z.string()).readonly()).readonly();
-export type EvidenceState = z.infer<typeof EvidenceState>;
+export const EvidenceState = Schema.Record(Schema.String, Schema.Array(Schema.String));
 
-export interface SourceLocation {
-  file: string;
-  startLine: number;
-  endLine: number;
-  startColumn: number;
-  endColumn: number;
-  startIndex: number;
-  endIndex: number;
-}
+export type EvidenceState = typeof EvidenceState.Type;
 
-export type FailureReason = "parse_error" | "input_too_large" | "context_unavailable" | "extraction_failed" | "request_failed";
-export interface Failure {
-  reason: FailureReason;
-  message: string;
-}
+export const Probability = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
 
-export interface Evaluation {
-  id: string;
-  section: string;
-  rule: string;
-  target: string;
-  location: SourceLocation;
-  root: SourceLocation | null;
-  state: EvidenceState;
-  question: string;
-}
+const SourceLocation = Schema.Struct({
+  file: Schema.String,
+  startLine: Schema.Int,
+  endLine: Schema.Int,
+  startColumn: Schema.Int,
+  endColumn: Schema.Int,
+  startIndex: Schema.Int,
+  endIndex: Schema.Int,
+});
 
-export type EvaluationResult =
-  | (Evaluation & { status: "evaluated"; score: number; executionId: string })
-  | (Evaluation & Failure & { status: "not_evaluated" });
+export type SourceLocation = typeof SourceLocation.Type;
 
-export interface Issue extends Failure {
-  file?: string;
-  section?: string;
-}
+const Failure = Schema.Struct({
+  reason: Schema.Literals([
+    "parse_error",
+    "input_too_large",
+    "context_unavailable",
+    "extraction_failed",
+    "request_failed",
+  ]),
+  message: Schema.String,
+});
 
-export interface RuleRecord {
-  section: string;
-  rule: string;
-  language: Section["language"];
-  score: string;
-  target: { kind: "comment"; name: string } | ({ kind: "query"; name: string } & Target);
-  includeIf: Rule["includeIf"];
-  context: Rule["context"];
-  review: Rule["review"];
-  files: { section: Section["files"]; ruleExcludes: string[] };
-}
+export type Failure = typeof Failure.Type;
 
-export interface SourceRecord {
-  file: string;
-  sha256: string | null;
-  bytes: number | null;
-  targets: number;
-  exclusions: { section: string; rule: string; count: number }[];
-}
+const Evaluation = Schema.Struct({
+  id: Schema.String,
+  section: Schema.String,
+  rule: Schema.String,
+  target: Schema.String,
+  location: SourceLocation,
+  root: Schema.NullOr(SourceLocation),
+  state: EvidenceState,
+  question: Schema.String,
+});
 
-export interface RuleCoverage {
-  section: string;
-  rule: string;
-  eligible: number;
-  evaluated: number;
-  notEvaluated: number;
-  excluded: number;
-}
+export type Evaluation = typeof Evaluation.Type;
 
-export type Sampling =
-  | { mode: "all"; candidates: number; files: string[] }
-  | { mode: "random" | "rule-stratified"; seed: string; requested: number; candidates: number; files: string[] };
+const Scored = Schema.Struct({ status: Schema.Literal("evaluated"), score: Probability, executionId: Schema.String });
+const NotEvaluated = Failure.mapFields((fields) => ({ ...fields, status: Schema.Literal("not_evaluated") }));
 
-export interface AnalysisPlan {
-  classification: { provider: string; model: string };
-  sampling: Sampling;
-  rules: RuleRecord[];
-  sources: SourceRecord[];
-  evaluations: Evaluation[];
-  results: EvaluationResult[];
-  issues: Issue[];
-  summary: {
-    files: number;
-    targets: number;
-    excluded: number;
-  };
-}
+const EvaluationResult = Schema.Union([
+  Evaluation.mapFields((fields) => ({ ...fields, ...Scored.fields })),
+  Evaluation.mapFields((fields) => ({ ...fields, ...NotEvaluated.fields })),
+]);
 
-export interface ClassificationTask {
-  id: string;
-  state: EvidenceState;
-  question: string;
-}
+export type EvaluationResult = typeof EvaluationResult.Type;
 
-export type ClassificationOutcome =
-  | { id: string; status: "evaluated"; score: number; executionId: string }
-  | ({ id: string; status: "not_evaluated" } & Failure);
+const Issue = Failure.mapFields((fields) => ({
+  ...fields,
+  file: Schema.optionalKey(Schema.String),
+  section: Schema.optionalKey(Schema.String),
+}));
 
-export interface ClassificationExecution {
-  id: string;
-  provider: string;
-  requestedModel: string;
-  returnedModel?: string;
-  requestId?: string;
-  usage?: { inputTokens: number; outputTokens: number; cost?: number };
-  attempts: number;
-  status: "succeeded" | "failed";
-}
+const Patterns = Schema.Array(Schema.String);
 
-export interface ClassificationRun {
-  outcomes: ClassificationOutcome[];
-  executions: ClassificationExecution[];
-}
+const RuleRecord = Schema.Struct({
+  section: Schema.String,
+  rule: Schema.String,
+  language: Schema.Literal("typescript"),
+  score: Schema.String,
+  target: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("comment"), name: Schema.String }),
+    Target.mapFields((fields) => ({
+      kind: Schema.Literal("query"),
+      name: Schema.String,
+      ...fields,
+      language: Schema.optionalKey(Schema.Literal("typescript")),
+    })),
+  ]),
+  includeIf: Schema.optional(Schema.Struct({ name: Schema.String, query: Schema.String })),
+  context: Patterns,
+  review: Schema.toType(Review),
+  files: Schema.Struct({ section: Schema.Struct({ include: Patterns, exclude: Patterns }), ruleExcludes: Patterns }),
+});
 
-export interface Classification {
+export type RuleRecord = typeof RuleRecord.Type;
+
+const Exclusion = Schema.Struct({ section: Schema.String, rule: Schema.String, count: Schema.mutableKey(Schema.Int) });
+
+const SourceRecord = Schema.Struct({
+  file: Schema.String,
+  sha256: Schema.mutableKey(Schema.NullOr(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)))),
+  bytes: Schema.mutableKey(Schema.NullOr(Schema.Int)),
+  targets: Schema.mutableKey(Schema.Int),
+  exclusions: Schema.mutable(Schema.Array(Exclusion)),
+});
+
+export type SourceRecord = typeof SourceRecord.Type;
+
+export const RuleCoverage = Schema.Struct({
+  section: Schema.String,
+  rule: Schema.String,
+  eligible: Schema.Int,
+  evaluated: Schema.Int,
+  notEvaluated: Schema.Int,
+  excluded: Schema.Int,
+});
+
+export type RuleCoverage = typeof RuleCoverage.Type;
+
+export const Sampling = Schema.Union([
+  Schema.Struct({ mode: Schema.Literal("all"), candidates: Schema.Int, files: Patterns }),
+  Schema.Struct({
+    mode: Schema.Literals(["random", "rule-stratified"]),
+    seed: Schema.String,
+    requested: Schema.Int,
+    candidates: Schema.Int,
+    files: Patterns,
+  }),
+]);
+
+export type Sampling = typeof Sampling.Type;
+
+const ClassificationIdentity = Schema.Struct({ provider: Schema.String, model: Schema.String });
+
+const Summary = Schema.Struct({
+  files: Schema.mutableKey(Schema.Int),
+  targets: Schema.mutableKey(Schema.Int),
+  excluded: Schema.mutableKey(Schema.Int),
+});
+
+const AnalysisPlan = Schema.Struct({
+  classification: ClassificationIdentity,
+  sampling: Schema.mutableKey(Sampling),
+  rules: Schema.Array(RuleRecord),
+  sources: Schema.mutable(Schema.Array(SourceRecord)),
+  evaluations: Schema.mutable(Schema.Array(Evaluation)),
+  results: Schema.mutable(Schema.Array(EvaluationResult)),
+  issues: Schema.mutable(Schema.Array(Issue)),
+  summary: Summary,
+});
+
+export type AnalysisPlan = typeof AnalysisPlan.Type;
+
+export const PlanWithCoverage = AnalysisPlan.mapFields((fields) => ({
+  ...fields,
+  coverage: Schema.Array(RuleCoverage),
+}));
+
+const TaskId = { id: Schema.String };
+const ClassificationTask = Schema.Struct({ ...TaskId, state: EvidenceState, question: Schema.String });
+
+export type ClassificationTask = typeof ClassificationTask.Type;
+
+const ClassificationOutcome = Schema.Union([
+  Scored.mapFields((fields) => ({ ...TaskId, ...fields })),
+  NotEvaluated.mapFields((fields) => ({ ...TaskId, ...fields })),
+]);
+
+export type ClassificationOutcome = typeof ClassificationOutcome.Type;
+
+const ClassificationExecution = Schema.Struct({
+  id: Schema.String,
+  provider: Schema.String,
+  requestedModel: Schema.String,
+  returnedModel: Schema.optional(Schema.String),
+  requestId: Schema.optional(Schema.String),
+  usage: Schema.optional(
+    Schema.Struct({ inputTokens: Schema.Int, outputTokens: Schema.Int, cost: Schema.optional(Schema.Finite) }),
+  ),
+  attempts: Schema.Int,
+  status: Schema.Literals(["succeeded", "failed"]),
+});
+
+export type ClassificationExecution = typeof ClassificationExecution.Type;
+
+const ClassificationRun = Schema.Struct({
+  outcomes: Schema.Array(ClassificationOutcome),
+  executions: Schema.Array(ClassificationExecution),
+});
+
+export type ClassificationRun = typeof ClassificationRun.Type;
+
+export interface Classification<R = never> {
   readonly provider: string;
   readonly model: string;
-  classify(tasks: readonly ClassificationTask[], signal?: AbortSignal): Promise<ClassificationRun>;
+  classify(tasks: readonly ClassificationTask[], signal?: AbortSignal): Effect.Effect<ClassificationRun, never, R>;
 }
 
-export interface AnalysisReport {
-  classification: AnalysisPlan["classification"];
-  sampling: Sampling;
-  rules: AnalysisPlan["rules"];
-  sources: SourceRecord[];
-  coverage: RuleCoverage[];
-  results: EvaluationResult[];
-  issues: Issue[];
-  executions: ClassificationExecution[];
-  summary: AnalysisPlan["summary"] & {
-    eligible: number;
-    evaluated: number;
-    notEvaluated: number;
-    requests: number;
-    attempts: number;
-    inputTokens: number | null;
-    outputTokens: number | null;
-  };
-}
+export const AnalysisReport = Schema.Struct({
+  classification: ClassificationIdentity,
+  sampling: Sampling,
+  rules: Schema.Array(RuleRecord),
+  sources: Schema.Array(SourceRecord),
+  coverage: Schema.Array(RuleCoverage),
+  results: Schema.Array(EvaluationResult),
+  issues: Schema.Array(Issue),
+  executions: Schema.Array(ClassificationExecution),
+  summary: Summary.mapFields((fields) => ({
+    ...fields,
+    eligible: Schema.Int,
+    evaluated: Schema.Int,
+    notEvaluated: Schema.Int,
+    requests: Schema.Int,
+    attempts: Schema.Int,
+    inputTokens: Schema.NullOr(Schema.Int),
+    outputTokens: Schema.NullOr(Schema.Int),
+  })),
+});
+
+export type AnalysisReport = typeof AnalysisReport.Type;

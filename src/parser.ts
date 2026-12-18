@@ -1,46 +1,73 @@
-import { Language, Parser, type Tree } from "web-tree-sitter";
+import { Effect, Schema } from "effect";
+import { Language, LANGUAGE_VERSION, MIN_COMPATIBLE_VERSION, Parser } from "web-tree-sitter";
 import tsxWasm from "../grammars/typescript/tsx.wasm" with { type: "file" };
 import typescriptWasm from "../grammars/typescript/typescript.wasm" with { type: "file" };
 import coreWasm from "web-tree-sitter/web-tree-sitter.wasm" with { type: "file" };
 
-export type LanguageId = "typescript";
-
-export interface SourceParser {
-  /** Returns null when no grammar of `language` handles the file's extension. Callers must `delete()` the tree. */
-  parse(input: { file: string; source: string; language: LanguageId }): Tree | null;
-  dispose(): void;
-}
-
 const TYPESCRIPT_EXTENSIONS = [".ts", ".mts", ".cts"];
 
-export async function createSourceParser(): Promise<SourceParser> {
-  // Passing the bytes, not a path, is what lets `bun build --compile` embed the runtime.
-  await Parser.init({ wasmBinary: await Bun.file(coreWasm).bytes() });
-  const typescript = await Language.load(await Bun.file(typescriptWasm).bytes());
-  const tsx = await Language.load(await Bun.file(tsxWasm).bytes());
-  const parser = new Parser();
+export class GrammarError extends Schema.TaggedError<GrammarError>()("GrammarError", { message: Schema.String }) {}
 
-  function grammarFor(file: string): Language | null {
-    if (file.endsWith(".tsx")) {
-      return tsx;
-    }
-    if (!TYPESCRIPT_EXTENSIONS.some((ext) => file.endsWith(ext))) {
+const loadLanguage = Effect.fnUntraced(function* (path: string, variant: string) {
+  // Bun.file reads bytes embedded in the executable as well as disk files.
+  const bytes = yield* Effect.tryPromise({
+    try: () => Bun.file(path).bytes(),
+    catch: () => new GrammarError({ message: "Unable to read embedded grammar." }),
+  });
+
+  const language = yield* Effect.tryPromise({
+    try: () => Language.load(bytes),
+    catch: () => new GrammarError({ message: `Unable to load embedded ${variant} grammar.` }),
+  });
+
+  return language;
+});
+
+export const createSourceParser = Effect.fn("Source.parser")(function* () {
+  // The WASM runtime also lives in Bun's embedded file table.
+  const core = yield* Effect.tryPromise({
+    try: () => Bun.file(coreWasm).bytes(),
+    catch: () => new GrammarError({ message: "Unable to read embedded tree-sitter runtime." }),
+  });
+
+  yield* Effect.tryPromise({
+    try: () => Parser.init({ wasmBinary: core }),
+    catch: () => new GrammarError({ message: "Unable to initialize tree-sitter." }),
+  });
+  const typescript = yield* loadLanguage(typescriptWasm, "TypeScript");
+  const tsx = yield* loadLanguage(tsxWasm, "TSX");
+
+  const parser = yield* Effect.acquireRelease(
+    Effect.sync(() => new Parser()),
+    (resource) => Effect.sync(() => resource.delete()),
+  );
+
+  const parse = Effect.fnUntraced(function* (input: { file: string; source: string }) {
+    const isTsx = input.file.endsWith(".tsx");
+
+    if (!isTsx && !TYPESCRIPT_EXTENSIONS.some((ext) => input.file.endsWith(ext))) {
       return null;
     }
-    return typescript;
-  }
 
-  return {
-    parse({ file, source }) {
-      const grammar = grammarFor(file);
-      if (!grammar) {
-        return null;
-      }
-      parser.setLanguage(grammar);
-      return parser.parse(source);
-    },
-    dispose() {
-      parser.delete();
-    },
-  };
-}
+    const grammar = isTsx ? tsx : typescript;
+
+    if (grammar.abiVersion < MIN_COMPATIBLE_VERSION || grammar.abiVersion > LANGUAGE_VERSION) {
+      return yield* new GrammarError({
+        message: `Unsupported ${isTsx ? "TSX" : "TypeScript"} grammar ABI: ${grammar.abiVersion}.`,
+      });
+    }
+
+    return yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        parser.setLanguage(grammar);
+
+        return parser.parse(input.source);
+      }),
+      (tree) => Effect.sync(() => tree?.delete()),
+    );
+  });
+
+  return { parse };
+});
+
+export type SourceParser = Effect.Success<ReturnType<typeof createSourceParser>>;

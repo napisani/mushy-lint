@@ -1,40 +1,69 @@
 #!/usr/bin/env bun
-/* oxlint-disable no-await-in-loop -- each step is an ordered shell command that depends on the previous one */
-// Rebuilds the vendored grammar .wasm files from the revisions pinned in
-// grammars/grammars.json. Requires the tree-sitter CLI (>= 0.26.1, which
-// downloads wasi-sdk on first use).
-import { $ } from "bun";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { BunServices } from "@effect/platform-bun";
+import { runMain } from "../src/runtime.ts";
+import { Console, Effect, FileSystem, Schema } from "effect";
 import { join, resolve } from "node:path";
-import { z } from "zod";
+import { runCommand } from "../src/command.ts";
 
-const Pins = z.record(
-  z.string(),
-  z.object({
-    repo: z.url(),
-    rev: z.string().regex(/^[0-9a-f]{40}$/),
-    builds: z.record(z.string(), z.string()),
+const Name = Schema.String.check(Schema.isPattern(/^[\w-]+$/));
+const WasmFile = Schema.String.check(Schema.isPattern(/^[\w-][\w.-]*\.wasm$/));
+const SourceDir = Schema.String.check(Schema.isPattern(/^(?:\.|[\w-]+(?:\/[\w-]+)*)$/));
+
+const Pins = Schema.Record(
+  Schema.String,
+  Schema.Struct({
+    repo: Schema.String.check(Schema.isPattern(/^https:\/\/[\w.-]+\/[\w./-]+$/)),
+    rev: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)),
+    builds: Schema.Record(Schema.String, SourceDir).check(Schema.isPropertyNames(WasmFile)),
   }),
-);
+).check(Schema.isPropertyNames(Name));
 
-const grammarsDir = resolve(import.meta.dir, "../grammars");
-const pins = Pins.parse(await Bun.file(join(grammarsDir, "grammars.json")).json());
+const rebuild = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const grammarsDir = resolve(import.meta.dir, "../grammars");
+  const maintenanceDirectory = process.cwd();
 
-for (const [name, pin] of Object.entries(pins)) {
-  const checkout = await mkdtemp(join(tmpdir(), `grammar-${name}-`));
-  try {
-    await $`git init -q ${checkout}`;
-    await $`git -C ${checkout} fetch -q --depth 1 ${pin.repo} ${pin.rev}`;
-    await $`git -C ${checkout} checkout -q FETCH_HEAD`;
-    const outDir = join(grammarsDir, name);
-    await $`mkdir -p ${outDir}`;
-    await $`cp ${join(checkout, "LICENSE")} ${join(outDir, "LICENSE")}`;
-    for (const [wasm, sourceDir] of Object.entries(pin.builds)) {
-      await $`tree-sitter build --wasm -o ${join(outDir, wasm)} ${join(checkout, sourceDir)}`;
-      process.stdout.write(`built ${name}/${wasm} from ${pin.rev.slice(0, 12)}\n`);
-    }
-  } finally {
-    await rm(checkout, { recursive: true, force: true });
+  const pins = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Pins))(
+    yield* fs.readFileString(join(grammarsDir, "grammars.json")),
+  );
+
+  for (const [name, pin] of Object.entries(pins)) {
+    yield* Effect.gen(function* () {
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: `grammar-${name}-` });
+      yield* Effect.forEach(
+        [
+          ["init", "-q"],
+          ["fetch", "-q", "--depth", "1", pin.repo, pin.rev],
+          ["checkout", "-q", "FETCH_HEAD"],
+        ],
+        (args) =>
+          runCommand({ command: "git", output: "inherit", cwd: maintenanceDirectory, args: ["-C", cwd, ...args] }),
+        { discard: true },
+      );
+      const outDir = join(grammarsDir, name);
+      yield* fs.makeDirectory(outDir, { recursive: true });
+      yield* fs.copyFile(join(cwd, "LICENSE"), join(outDir, "LICENSE"));
+
+      for (const [wasm, sourceDir] of Object.entries(pin.builds)) {
+        yield* runCommand({
+          command: "tree-sitter",
+          output: "inherit",
+          cwd: maintenanceDirectory,
+          args: ["build", "--wasm", "-o", join(outDir, wasm), join(cwd, sourceDir)],
+        });
+        yield* Console.log(`built ${name}/${wasm} from ${pin.rev.slice(0, 12)}`);
+      }
+    }).pipe(Effect.scoped);
   }
-}
+});
+
+runMain(rebuild.pipe(
+  Effect.catch((error) =>
+    Console.error(error.message).pipe(Effect.tap(() =>
+      Effect.sync(() => {
+        process.exitCode = 1;
+      })
+    ))
+  ),
+  Effect.provide(BunServices.layer),
+));

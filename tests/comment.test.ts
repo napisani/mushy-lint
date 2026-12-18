@@ -1,26 +1,33 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { Effect } from "effect";
 import { join } from "node:path";
-import { createSourceParser, type SourceParser } from "../src/parser.ts";
+import { createSourceParser } from "../src/parser.ts";
 import { type CommentTarget, commentTargets } from "../src/targets/comment.ts";
+import { readText, runTest } from "./helpers.ts";
 
-let parser: SourceParser;
-let targets: CommentTarget[];
+const extract = Effect.fnUntraced(function* (file: string, source: string) {
+  const parser = yield* createSourceParser();
+  const tree = yield* parser.parse({ file, source });
 
-beforeAll(async () => {
-  parser = await createSourceParser();
-  const file = "comments.tsx";
-  const source = await Bun.file(join(import.meta.dir, "fixtures", file)).text();
-  const tree = parser.parse({ file, source, language: "typescript" });
   if (!tree) {
-    throw new Error("fixture did not parse");
+    return yield* Effect.die("fixture did not parse");
   }
-  targets = commentTargets({ file, tree });
-  tree.delete();
-});
 
-afterAll(() => parser.dispose());
+  return commentTargets({ file, tree }).map(({ root, nodes: _nodes, ...target }) => ({
+    ...target,
+    attached: root !== null,
+  }));
+}, Effect.scoped);
 
-function targetAt(line: number): CommentTarget | undefined {
+let targets: Omit<CommentTarget, "root" | "nodes">[];
+
+beforeAll(runTest(function* () {
+  const file = "comments.tsx";
+  const source = yield* readText(join(import.meta.dir, "fixtures", file));
+  targets = yield* extract(file, source);
+}));
+
+function targetAt(line: number) {
   return targets.find((t) => t.startLine === line);
 }
 
@@ -52,18 +59,16 @@ describe("commentTargets", () => {
     expect(targetAt(17)?.code).toBe("const total = ids.length;");
   });
 
-  test("does not merge trailing comments with the next construct's comments", () => {
-    const tree = parser.parse({ file: "trailing.ts", source: "const x = 1; // x reason\n// y reason\nconst y = 2;", language: "typescript" });
-    if (!tree) { throw new Error("fixture did not parse"); }
-    try {
-      const extracted = commentTargets({ file: "trailing.ts", tree });
+  test(
+    "does not merge trailing comments with the next construct's comments",
+    runTest(function* () {
+      const extracted = yield* extract("trailing.ts", "const x = 1; // x reason\n// y reason\nconst y = 2;");
       expect(extracted.map((target) => [target.comment, target.code])).toEqual([
-        ["x reason", "const x = 1;"], ["y reason", "const y = 2;"],
+        ["x reason", "const x = 1;"],
+        ["y reason", "const y = 2;"],
       ]);
-    } finally {
-      tree.delete();
-    }
-  });
+    }),
+  );
 
   test("strips block comment delimiters", () => {
     expect(targetAt(23)).toMatchObject({ style: "block", comment: "runs after paint" });
@@ -73,54 +78,71 @@ describe("commentTargets", () => {
     expect(targets.find((t) => t.comment.includes("keeps the real client"))?.parseError).toBe(true);
   });
 
-  test("captures whole classes, functions, if statements, and standalone blocks", () => {
-    for (const construct of [
-      `class Store {\n${"  method() {}\n".repeat(30)}}`,
-      `function load() {\n${"  work();\n".repeat(30)}}`,
-      `if (ready) {\n${"  work();\n".repeat(30)}} else { stop(); }`,
-      `{\n${"  work();\n".repeat(30)}}`,
-    ]) {
-      const tree = parser.parse({ file: "whole.ts", source: `// reason\n${construct}`, language: "typescript" });
-      if (!tree) {
-        throw new Error("fixture did not parse");
+  test(
+    "captures whole classes, functions, if statements, and standalone blocks",
+    runTest(function* () {
+      for (
+        const construct of [
+          `class Store {\n${"  method() {}\n".repeat(30)}}`,
+          `function load() {\n${"  work();\n".repeat(30)}}`,
+          `if (ready) {\n${"  work();\n".repeat(30)}} else { stop(); }`,
+          `{\n${"  work();\n".repeat(30)}}`,
+        ]
+      ) {
+        const targets = yield* extract("whole.ts", `// reason\n${construct}`);
+        expect(targets[0]?.code).toBe(construct);
       }
-      try {
-        expect(commentTargets({ file: "whole.ts", tree })[0]?.code).toBe(construct);
-      } finally {
-        tree.delete();
-      }
-    }
-  });
+    }),
+  );
 
-  test("end-of-body comments capture the nearest complete enclosing operation", () => {
-    const examples = [
-      { source: "function load() { work();\n// remote operation is best effort\n}", code: "function load() { work();\n// remote operation is best effort\n}" },
-      { source: "client.wait().catch(() => {\n// the optional widget may never appear\n});", code: "client.wait().catch(() => {\n// the optional widget may never appear\n})" },
-      { source: "try { send(); } catch (error) {\n// optional delivery must not block saving\n}", code: "try { send(); } catch (error) {\n// optional delivery must not block saving\n}" },
-      { source: "if (ready) {\n// handled by the existing subscription\n}", code: "if (ready) {\n// handled by the existing subscription\n}" },
-      { source: "class Store { load() {\n// the external adapter owns persistence\n} }", code: "load() {\n// the external adapter owns persistence\n}" },
-      { source: "{\n// kept empty for the debugger\n}", code: "{\n// kept empty for the debugger\n}" },
-    ];
-    for (const example of examples) {
-      const tree = parser.parse({ file: "enclosing.ts", source: example.source, language: "typescript" });
-      if (!tree) { throw new Error("fixture did not parse"); }
-      try {
-        const target = commentTargets({ file: "enclosing.ts", tree })[0];
-        expect(target?.code).toBe(example.code);
-        expect(target?.parseError).toBe(false);
-      } finally { tree.delete(); }
-    }
-  });
-  test("module-orphan comments remain explicit rather than capturing the whole module", () => {
-    const tree = parser.parse({ file: "orphan.ts", source: "const unrelated = 1;\n// no attached construct", language: "typescript" });
-    if (!tree) { throw new Error("fixture did not parse"); }
-    try { expect(commentTargets({ file: "orphan.ts", tree })[0]?.root).toBeNull(); }
-    finally { tree.delete(); }
-  });
-  test("handles declaration files and rejects unsupported extensions", () => {
-    const declarations = parser.parse({ file: "types.d.ts", source: "declare const ready: boolean;", language: "typescript" });
-    expect(declarations?.rootNode.hasError).toBe(false);
-    declarations?.delete();
-    expect(parser.parse({ file: "README.md", source: "", language: "typescript" })).toBeNull();
-  });
+  test(
+    "end-of-body comments capture the nearest complete enclosing operation",
+    runTest(function* () {
+      const examples = [
+        {
+          source: "function load() { work();\n// remote operation is best effort\n}",
+          code: "function load() { work();\n// remote operation is best effort\n}",
+        },
+        {
+          source: "client.wait().catch(() => {\n// the optional widget may never appear\n});",
+          code: "client.wait().catch(() => {\n// the optional widget may never appear\n})",
+        },
+        {
+          source: "try { send(); } catch (error) {\n// optional delivery must not block saving\n}",
+          code: "try { send(); } catch (error) {\n// optional delivery must not block saving\n}",
+        },
+        {
+          source: "if (ready) {\n// handled by the existing subscription\n}",
+          code: "if (ready) {\n// handled by the existing subscription\n}",
+        },
+        {
+          source: "class Store { load() {\n// the external adapter owns persistence\n} }",
+          code: "load() {\n// the external adapter owns persistence\n}",
+        },
+        { source: "{\n// kept empty for the debugger\n}", code: "{\n// kept empty for the debugger\n}" },
+      ];
+
+      for (const example of examples) {
+        const targets = yield* extract("enclosing.ts", example.source);
+        expect(targets[0]?.code).toBe(example.code);
+        expect(targets[0]?.parseError).toBe(false);
+      }
+    }),
+  );
+  test(
+    "module-orphan comments remain explicit rather than capturing the whole module",
+    runTest(function* () {
+      const targets = yield* extract("orphan.ts", "const unrelated = 1;\n// no attached construct");
+      expect(targets[0]?.attached).toBe(false);
+    }),
+  );
+  test(
+    "handles declaration files and rejects unsupported extensions",
+    runTest(function* () {
+      const parser = yield* createSourceParser();
+      const declarations = yield* parser.parse({ file: "types.d.ts", source: "declare const ready: boolean;" });
+      expect(declarations?.rootNode.hasError).toBe(false);
+      expect(yield* parser.parse({ file: "README.md", source: "" })).toBeNull();
+    }),
+  );
 });

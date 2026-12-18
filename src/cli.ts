@@ -1,18 +1,23 @@
-#!/usr/bin/env bun
-import { $ } from "bun";
-import { createHash, randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { BunServices } from "@effect/platform-bun";
+import { runMain, runtimeExitCode } from "./runtime.ts";
+import { Cause, DateTime, Effect, Exit, Layer, Predicate, Runtime, Schema, Stdio, Stream } from "effect";
+import { SecureRandom } from "effect/crypto";
+import { FetchHttpClient } from "effect/http";
+import { createHash } from "node:crypto";
+import { isAbsolute, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
-import { z } from "zod";
-import { createArtifacts, reviewLedger, writeArtifact } from "./artifacts.ts";
-import { planAnalysis, classifyPlan } from "./check.ts";
-import { createClassification } from "./classification.ts";
-import { parseConfig, type Config } from "./config.ts";
-import { eligibleFiles, rankFiles, selectPlan, stratifiedFiles } from "./files.ts";
-import { changedLinesSince, listFiles } from "./git.ts";
+import { createArtifacts, reviewLedger, writeArtifact, writeArtifacts, writeTerminalArtifacts } from "./artifacts.ts";
+import { classifyPlan } from "./check.ts";
+import { createLiveClassification } from "./classification.ts";
+import { type Config, loadConfig, Parallelism, parseConfig } from "./config.ts";
+import { processEnvironment } from "./credentials.ts";
+import { eligibleFiles, rankFiles } from "./files.ts";
+import { changedLinesSince, DiffRef, gitProvenance, listFiles } from "./git.ts";
 import type { Sampling } from "./model.ts";
-import { createSourceParser } from "./parser.ts";
-import { formatPlan, formatResult, ruleCoverage } from "./report.ts";
+import { createSourceParser, GrammarError } from "./parser.ts";
+import { planInWorker, planWorkerLayer } from "./plan-worker.ts";
+import { formatPlanText, formatResult, type OutputFormat, ruleCoverage } from "./report.ts";
+import { readTextFile } from "./text.ts";
 
 const USAGE = `Usage: mushy-lint <check|files|grammar> [paths...] [options]
 
@@ -38,159 +43,365 @@ Exit status: 0 complete, 2 usage error or incomplete evaluation.
 Scores never determine the exit status. Environment credentials take precedence.
 `;
 
-const Options = z.object({
-  config: z.string().default("mushy-lint.yaml"),
-  diff: z.string().optional(),
-  format: z.enum(["text", "json"]).default("text"),
-  concurrency: z.coerce.number().int().min(1).max(40).optional(),
-  sample: z.coerce.number().int().min(1).optional(),
-  seed: z.string().min(1).optional(),
-  stratify: z.boolean().default(false),
-  "credential-file": z.string().optional(),
-  artifacts: z.string().optional(),
-  "dry-run": z.boolean().default(false),
-  help: z.boolean().default(false),
-}).refine((options) => options.sample !== undefined || (options.seed === undefined && !options.stratify), "seed and stratify require sample");
+const Off = Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false)));
 
-function json<T>(value: T): string { return `${JSON.stringify(value, null, 2)}\n`; }
-function errorMessage(error: Error | string): string { return error instanceof z.ZodError ? z.prettifyError(error) : String(error); }
+const Options = Schema.Struct({
+  config: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("mushy-lint.yaml"))),
+  diff: Schema.optionalKey(Schema.String),
+  format: Schema.Literals(["text", "json"]).pipe(Schema.withDecodingDefaultKey(Effect.succeed("text"))),
+  concurrency: Schema.optionalKey(Schema.NumberFromString.pipe(Schema.decodeTo(Parallelism))),
+  sample: Schema.optionalKey(
+    Schema.NumberFromString.pipe(Schema.decodeTo(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)))),
+  ),
+  seed: Schema.optionalKey(Schema.NonEmptyString),
+  stratify: Off,
+  "credential-file": Schema.optionalKey(Schema.String),
+  artifacts: Schema.optionalKey(Schema.String),
+  "dry-run": Off,
+  help: Off,
+}).check(
+  Schema.makeFilter((options) =>
+    options.sample !== undefined || (options.seed === undefined && !options.stratify) ||
+    "seed and stratify require sample"
+  ),
+);
 
-type ScopeInput = { config: Config; cwd: string; paths: string[]; options: z.infer<typeof Options> };
+class UsageError extends Schema.TaggedError<UsageError>()("UsageError", { message: Schema.String }) {}
 
-async function discover(input: ScopeInput) {
-  const changed = input.options.diff ? await changedLinesSince({ ref: input.options.diff, cwd: input.cwd }) : null;
-  const candidates = eligibleFiles({ config: input.config, files: await listFiles({ cwd: input.cwd, paths: input.paths }), changed });
-  const seed = input.options.seed ?? randomUUID();
-  const files = input.options.sample === undefined || input.options.stratify
-    ? candidates : rankFiles(candidates, seed).slice(0, input.options.sample).sort();
+type Options = typeof Options.Type;
+
+type ScopeInput = { config: Config; cwd: string; paths: string[]; options: Options };
+
+function json<T>(value: T): string {
+  return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+const discover = Effect.fn("Source.discover")(function* (input: ScopeInput) {
+  const { cwd, options } = input;
+  const changed = options.diff === undefined ? null : yield* changedLinesSince({ ref: options.diff, cwd });
+  const listed = yield* listFiles({ cwd, paths: input.paths });
+  const candidates = eligibleFiles({ config: input.config, files: listed, changed });
+
+  const seed = options.seed ??
+    (options.sample === undefined ? "" : yield* SecureRandom.SecureRandom.use((random) => random.uuidV4()));
+
+  const files = options.sample === undefined || options.stratify
+    ? candidates
+    : rankFiles(candidates, seed).slice(0, options.sample).sort();
+
   return { changed, candidates, seed, files };
-}
+});
 
-async function preparePlan(input: ScopeInput) {
-  const scope = await discover(input);
-  let files = scope.files;
-  let plan = await planAnalysis({ config: input.config, cwd: input.cwd, files, changed: scope.changed });
-  if (input.options.stratify && input.options.sample !== undefined) {
-    files = stratifiedFiles({ plan, count: input.options.sample, seed: scope.seed });
-    plan = selectPlan(plan, files);
-  }
+const preparePlan = Effect.fn("Source.prepare")(function* (input: ScopeInput) {
+  const scope = yield* discover(input);
+
   const sampling: Sampling = input.options.sample === undefined
-    ? { mode: "all", candidates: scope.candidates.length, files }
-    : { mode: input.options.stratify ? "rule-stratified" : "random", seed: scope.seed, requested: input.options.sample, candidates: scope.candidates.length, files };
-  return { ...plan, sampling };
-}
+    ? { mode: "all", candidates: scope.candidates.length, files: scope.files }
+    : {
+      mode: input.options.stratify ? "rule-stratified" : "random",
+      seed: scope.seed,
+      requested: input.options.sample,
+      candidates: scope.candidates.length,
+      files: scope.files,
+    };
 
-async function grammar(format: "text" | "json"): Promise<void> {
-  const parser = await createSourceParser();
-  try {
-    const variants = ["ts", "tsx"].map((extension) => {
-      const tree = parser.parse({ file: `grammar.${extension}`, source: "", language: "typescript" });
-      if (!tree) { throw new Error("Installed grammar did not parse"); }
-      try {
-        const language = tree.language;
-        const nodes = Array.from({ length: language.nodeTypeCount }, (_, index) => ({ name: language.nodeTypeForId(index), named: language.nodeTypeIsNamed(index) }));
-        const fields = Array.from({ length: language.fieldCount }, (_, index) => language.fieldNameForId(index + 1));
-        return { extension, nodes, fields };
-      } finally { tree.delete(); }
-    });
-    process.stdout.write(format === "json" ? json(variants) : variants.map((variant) =>
-      `${variant.extension}\nNodes: ${variant.nodes.filter((node) => node.named).map((node) => node.name).join(", ")}\nFields: ${variant.fields.join(", ")}`).join("\n") + "\n");
-  } finally { parser.dispose(); }
-}
+  return yield* planInWorker({ config: input.config, cwd: input.cwd, changed: scope.changed, sampling });
+});
 
-async function main(argv: string[]): Promise<number> {
-  const { values, positionals } = parseArgs({
-    args: argv, allowPositionals: true,
-    options: {
-      config: { type: "string", short: "c" }, diff: { type: "string", short: "d" },
-      format: { type: "string", short: "f" }, concurrency: { type: "string", short: "j" },
-      sample: { type: "string" }, seed: { type: "string" }, stratify: { type: "boolean" },
-      artifacts: { type: "string" }, "credential-file": { type: "string" },
-      "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" },
-    },
-  });
-  const options = Options.parse(values);
-  const [command, ...paths] = positionals;
-  if (options.help || !["check", "files", "grammar"].includes(command ?? "")) {
-    process.stdout.write(USAGE);
-    return options.help ? 0 : 2;
-  }
-  if (command === "grammar") {
-    if (paths.length > 0 || Object.keys(values).some((key) => key !== "format")) { throw new Error("grammar accepts only --format"); }
-    await grammar(options.format);
-    return 0;
-  }
-  if (command === "files" && (options.stratify || options.artifacts || options["credential-file"] || options["dry-run"] || options.concurrency)) {
-    throw new Error("files accepts paths, config, diff, format, sample, and seed only");
-  }
-  const cwd = process.cwd();
-  const configText = await Bun.file(options.config).text();
-  if (command === "files") {
-    const scope = await discover({ cwd, config: parseConfig(configText), options, paths });
-    process.stdout.write(options.format === "json" ? json({ candidates: scope.candidates.length, files: scope.files, seed: options.sample === undefined ? null : scope.seed, requested: options.sample ?? null }) : `${scope.files.join("\n")}${scope.files.length > 0 ? "\n" : ""}`);
-    return 0;
-  }
-  return executeCheck({ cwd, configText, options, paths, argv });
-}
+const stdout = (content: string) => Stdio.Stdio.use((stdio) => Stream.run(Stream.make(content), stdio.stdout()));
+const stderr = (content: string) => Stdio.Stdio.use((stdio) => Stream.run(Stream.make(content), stdio.stderr()));
 
-async function executeCheck(input: { cwd: string; configText: string; options: z.infer<typeof Options>; paths: string[]; argv: string[] }): Promise<number> {
-  const { cwd, configText, options, paths, argv } = input;
-  const directory = options.artifacts === undefined ? undefined : resolve(options.artifacts);
-  if (directory !== undefined) {
-    await createArtifacts(directory);
-    await writeArtifact({ directory, name: "config.yaml", content: configText });
-  }
-  let code = 2;
-  let diagnostics = "";
-  const startedAt = new Date().toISOString();
-  try {
-    const config = parseConfig(configText);
-    if (options.concurrency !== undefined) { config.classification.concurrency = options.concurrency; }
-    const plan = await preparePlan({ cwd, config, options, paths });
-    if (directory !== undefined) {
-      const head = await $`git rev-parse --verify HEAD`.quiet().nothrow();
-      const status = await $`git status --porcelain -z`.quiet().nothrow();
-      await Promise.all([
-        writeArtifact({ directory, name: "run.json", content: json({ cwd, argv, binary: process.execPath, entrypoint: Bun.main, startedAt, config: { path: resolve(options.config), sha256: createHash("sha256").update(configText).digest("hex") }, git: { head: head.exitCode === 0 ? head.text().trim() : null, dirty: status.exitCode === 0 ? status.text().length > 0 : null }, sampling: plan.sampling }) }),
-        writeArtifact({ directory, name: "plan.json", content: formatPlan(plan, "json") }),
-        writeArtifact({ directory, name: "rules.json", content: json(plan.rules) }),
-      ]);
-    }
-    if (options["dry-run"]) {
-      process.stdout.write(formatPlan(plan, options.format));
-      if (directory !== undefined) { await writeArtifact({ directory, name: "coverage.json", content: json(ruleCoverage(plan)) }); }
-      code = plan.issues.length > 0 || plan.results.length > 0 ? 2 : 0;
-    } else {
-      const classification = createClassification({ config: config.classification, credentialFile: options["credential-file"] });
-      const result = await classifyPlan({ plan, classification });
-      if (directory !== undefined) {
-        await Promise.all([
-          writeArtifact({ directory, name: "report.json", content: formatResult(result, "json") }),
-          writeArtifact({ directory, name: "review.json", content: json(reviewLedger(result)) }),
-          writeArtifact({ directory, name: "coverage.json", content: json(result.coverage) }),
-        ]);
+const grammar = Effect.fn("Source.grammar")(function* (format: OutputFormat) {
+  const parser = yield* createSourceParser();
+
+  const variants = yield* Effect.forEach(["ts", "tsx"], (extension) =>
+    Effect.gen(function* () {
+      const tree = yield* parser.parse({ file: `grammar.${extension}`, source: "" });
+
+      if (!tree) {
+        return yield* new GrammarError({ message: "Installed grammar did not parse" });
       }
-      process.stdout.write(formatResult(result, options.format));
-      code = result.issues.length > 0 || result.summary.notEvaluated > 0 ? 2 : 0;
-    }
-  } catch (error) {
-    diagnostics = `mushy-lint: ${errorMessage(error instanceof Error ? error : String(error))}\n`;
-    process.stderr.write(diagnostics);
-  } finally {
-    if (directory !== undefined) {
-      await Promise.all([
-        writeArtifact({ directory, name: "stderr.txt", content: diagnostics }),
-        writeArtifact({ directory, name: "exit-status.txt", content: `${code}\n` }),
-        writeArtifact({ directory, name: "outcome.json", content: json({ startedAt, completedAt: new Date().toISOString(), exitCode: code }) }),
-      ]);
-    }
-  }
-  return code;
+
+      const language = tree.language;
+
+      const nodes = Array.from(
+        { length: language.nodeTypeCount },
+        (_, index) => ({ name: language.nodeTypeForId(index), named: language.nodeTypeIsNamed(index) }),
+      );
+
+      const fields = Array.from({ length: language.fieldCount }, (_, index) => language.fieldNameForId(index + 1));
+
+      return { extension, nodes, fields };
+    }).pipe(Effect.scoped));
+
+  yield* stdout(
+    format === "json"
+      ? json(variants)
+      : variants.map((variant) =>
+        `${variant.extension}\nNodes: ${
+          variant.nodes.flatMap((node) => node.named ? [node.name] : []).join(", ")
+        }\nFields: ${variant.fields.join(", ")}`
+      ).join("\n") + "\n",
+  );
+}, Effect.scoped);
+
+function inputPath(cwd: string, path: string): string {
+  // The filesystem must resolve symlinks and parent references in order.
+  return isAbsolute(path) ? path : `${cwd}${sep}${path}`;
 }
 
-try {
-  process.exitCode = await main(Bun.argv.slice(2));
-} catch (error) {
-  process.stderr.write(`mushy-lint: ${errorMessage(error instanceof Error ? error : String(error))}\n`);
-  process.exitCode = 2;
+const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+
+type CommitArtifactStatus = (code: number) => Effect.Effect<void>;
+
+const executeCheck = Effect.fn("Cli.check")(
+  function* (
+    input: {
+      cwd: string;
+      options: Options;
+      paths: string[];
+      argv: readonly string[];
+      commitArtifactStatus: CommitArtifactStatus;
+    },
+  ) {
+    const { cwd, options, paths, argv } = input;
+    const configPath = inputPath(cwd, options.config);
+    const configText = yield* readTextFile(configPath);
+    const directory = options.artifacts === undefined ? undefined : resolve(cwd, options.artifacts);
+
+    if (directory !== undefined) {
+      yield* createArtifacts(directory);
+      yield* writeArtifact({ directory, name: "config.yaml", content: configText });
+    }
+
+    const startedAt = yield* nowIso;
+
+    return yield* Effect.gen(function* () {
+      const parsed = yield* parseConfig(configText);
+
+      const config = options.concurrency === undefined ? parsed : {
+        ...parsed,
+        classification: { ...parsed.classification, concurrency: options.concurrency },
+      };
+
+      const plan = yield* preparePlan({ cwd, config, options, paths });
+
+      const emitPlan = directory !== undefined || (options["dry-run"] && options.format === "json");
+      const coverage = emitPlan ? ruleCoverage(plan) : [];
+      const planJson = emitPlan ? json({ ...plan, coverage }) : "";
+
+      if (directory !== undefined) {
+        const git = yield* gitProvenance(cwd);
+        yield* writeArtifacts(directory, {
+          "run.json": json({
+            cwd,
+            argv,
+            binary: process.execPath,
+            entrypoint: Bun.main,
+            startedAt,
+            config: { path: configPath, sha256: createHash("sha256").update(configText).digest("hex") },
+            git,
+            sampling: plan.sampling,
+          }),
+          "plan.json": planJson,
+          "rules.json": json(plan.rules),
+        });
+      }
+
+      if (options["dry-run"]) {
+        yield* stdout(options.format === "json" ? planJson : formatPlanText(plan));
+
+        if (directory !== undefined) {
+          yield* writeArtifact({ directory, name: "coverage.json", content: json(coverage) });
+        }
+
+        return plan.issues.length > 0 || plan.results.length > 0 ? 2 : 0;
+      }
+
+      const classification = yield* createLiveClassification({
+        config: config.classification,
+        credentialFile: options["credential-file"] === undefined
+          ? undefined
+          : inputPath(cwd, options["credential-file"]),
+      });
+
+      const result = yield* classifyPlan({ plan, classification });
+      const reportText = formatResult(result, options.format);
+
+      if (directory !== undefined) {
+        yield* writeArtifacts(directory, {
+          "report.json": options.format === "json" ? reportText : formatResult(result, "json"),
+          "review.json": json(reviewLedger(result)),
+          "coverage.json": json(result.coverage),
+        });
+      }
+
+      yield* stdout(reportText);
+
+      return result.issues.length > 0 || result.summary.notEvaluated > 0 ? 2 : 0;
+    }).pipe(
+      Effect.map((code) => ({ code, diagnostics: "" })),
+      Effect.catch((error) => {
+        const diagnostics = `mushy-lint: ${error.message}\n`;
+
+        return stderr(diagnostics).pipe(Effect.ignore, Effect.as({ code: 2, diagnostics }));
+      }),
+      Effect.onExit((exit) =>
+        Effect.gen(function* () {
+          if (directory === undefined) {
+            return;
+          }
+
+          const interrupted = Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause);
+
+          const { code, diagnostics } = Exit.isSuccess(exit) ? exit.value : {
+            code: runtimeExitCode(exit),
+            diagnostics: interrupted ? "" : "mushy-lint: internal failure\n",
+          };
+
+          const completedAt = yield* nowIso;
+          const completed = { startedAt, completedAt, exitCode: code };
+          const outcome = interrupted ? { ...completed, status: "interrupted" } : completed;
+
+          const commit = writeTerminalArtifacts(directory, {
+            "stderr.txt": diagnostics,
+            "outcome.json": json(outcome),
+          }, code).pipe(Effect.tap(() => input.commitArtifactStatus(code)));
+
+          yield* interrupted ? commit.pipe(Effect.ignore) : commit;
+        })
+      ),
+      Effect.map(({ code }) => code),
+    );
+  },
+  Effect.scoped,
+);
+
+export const runCli = Effect.fn("Cli.run")(
+  function* (
+    cwd: string,
+    commitArtifactStatus: CommitArtifactStatus = () => Effect.void,
+  ) {
+    const argv = yield* Stdio.Stdio.use((stdio) => stdio.args);
+
+    // Keep Node's tokenization contract, including interleaved flags and positionals.
+    const { values, positionals } = yield* Effect.try({
+      try: () =>
+        parseArgs({
+          args: [...argv],
+          allowPositionals: true,
+          options: {
+            config: { type: "string", short: "c" },
+            diff: { type: "string", short: "d" },
+            format: { type: "string", short: "f" },
+            concurrency: { type: "string", short: "j" },
+            sample: { type: "string" },
+            seed: { type: "string" },
+            stratify: { type: "boolean" },
+            artifacts: { type: "string" },
+            "credential-file": { type: "string" },
+            "dry-run": { type: "boolean" },
+            help: { type: "boolean", short: "h" },
+          },
+        }),
+      catch: (cause) => {
+        if (!(cause instanceof TypeError)) {
+          throw cause;
+        }
+
+        return new UsageError({ message: cause.message });
+      },
+    });
+
+    const options = yield* Schema.decodeUnknownEffect(Options)(values);
+    const [command, ...paths] = positionals;
+
+    if (options.help || !["check", "files", "grammar"].includes(command ?? "")) {
+      yield* stdout(USAGE);
+
+      return options.help ? 0 : 2;
+    }
+
+    if (command === "grammar") {
+      if (paths.length > 0 || Object.keys(values).some((key) => key !== "format")) {
+        return yield* new UsageError({ message: "grammar accepts only --format" });
+      }
+
+      yield* grammar(options.format);
+
+      return 0;
+    }
+
+    if (options.diff !== undefined) {
+      yield* Schema.decodeUnknownEffect(DiffRef)(options.diff);
+    }
+
+    if (command === "files") {
+      if (
+        Object.keys(values).some((flag) => !["config", "diff", "format", "sample", "seed"].includes(flag))
+      ) {
+        return yield* new UsageError({ message: "files accepts paths, config, diff, format, sample, and seed only" });
+      }
+
+      const config = yield* loadConfig(inputPath(cwd, options.config));
+      const scope = yield* discover({ cwd, config, options, paths });
+      yield* stdout(
+        options.format === "json"
+          ? json({
+            candidates: scope.candidates.length,
+            files: scope.files,
+            seed: options.sample === undefined ? null : scope.seed,
+            requested: options.sample ?? null,
+          })
+          : `${scope.files.join("\n")}${scope.files.length > 0 ? "\n" : ""}`,
+      );
+
+      return 0;
+    }
+
+    return yield* executeCheck({ cwd, options, paths, argv, commitArtifactStatus });
+  },
+);
+
+if (import.meta.main) {
+  const live = Layer.mergeAll(
+    BunServices.layer,
+    FetchHttpClient.layer,
+    SecureRandom.layerWebCrypto,
+    processEnvironment,
+    planWorkerLayer,
+  );
+
+  let artifactStatus: number | undefined;
+
+  const commitArtifactStatus: CommitArtifactStatus = (code) =>
+    Effect.sync(() => {
+      artifactStatus = code;
+    });
+
+  runMain(
+    runCli(process.cwd(), commitArtifactStatus).pipe(
+      Effect.catch((error) => stderr(`mushy-lint: ${error.message}\n`).pipe(Effect.ignore, Effect.as(2))),
+      Effect.tapCause((cause) =>
+        Cause.hasDies(cause) ? stderr("mushy-lint: internal failure\n").pipe(Effect.ignore) : Effect.void
+      ),
+      Effect.provide(live),
+    ),
+    {
+      // The runtime's default reporter writes to the JSON output channel.
+      disableErrorReporting: true,
+      teardown: (exit, finish) => {
+        if (Exit.isSuccess(exit) && Predicate.isNumber(exit.value)) {
+          return finish(exit.value);
+        }
+
+        // A signal during the terminal write must agree with the recorded exit.
+        if (artifactStatus !== undefined && Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
+          return finish(artifactStatus);
+        }
+
+        return Runtime.defaultTeardown(exit, finish);
+      },
+    },
+  );
 }

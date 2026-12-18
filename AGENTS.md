@@ -43,6 +43,17 @@ Cross-file context providers, executable custom extractors, persistent caching,
 and cross-state prompt packing remain outside the implemented scope. Required
 unsupported context is explicit rather than silently supplied as empty evidence.
 
+## Effect runtime
+
+Before writing Effect code, read `node_modules/effect/AGENTS.md` in full and
+check unfamiliar APIs in the locked package's `src/`. Keep I/O in Effect and
+run it at the Bun entry points or test host callbacks. Use Effect Schema at
+untrusted boundaries, `Redacted` for credentials, and scopes for parser,
+query, subprocess, and HTTP resources. The CLI keeps tree-sitter planning in a
+scoped Bun worker so the main thread can handle signals. Keep its entry bundled
+with the executable. Keep deterministic evidence selection and formatting pure. After changing runtime dependencies, regenerate
+`nix-deps.json` with `bun run nix:deps` and build the Nix package.
+
 ## Parsing and verification
 
 WASM grammars are pinned in `grammars/grammars.json`; rebuild through the package

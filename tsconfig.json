@@ -9,6 +9,7 @@
     "verbatimModuleSyntax": true,
     "noEmit": true,
     "types": ["bun"],
+    "plugins": [{ "name": "@effect/language-service" }],
 
     "strict": true,
     "skipLibCheck": true,

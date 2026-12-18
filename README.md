@@ -52,7 +52,8 @@ version 2 is required; there is no version-1 compatibility reader.
 
 The public repository is [napisani/mushy-lint](https://github.com/napisani/mushy-lint),
 mirrored from `pub/mushy-lint/` in the monorepo. The package is not published to npm.
-With Bun 1.3.0 or newer and Git installed:
+Use Bun 1.4.2 (the CI version) or newer to install from the lockfile. With
+dependencies already installed, the source CLI runs on Bun 1.3.0 or newer.
 
 ```bash
 git clone https://github.com/napisani/mushy-lint.git
@@ -137,7 +138,10 @@ The file must contain the configured key name, which defaults to
 `OPENROUTER_API_KEY` for OpenRouter. Alternatively, provide that variable through
 your normal secret manager. Existing environment credentials take precedence.
 The CLI does not source the file, execute shell expressions, import unrelated
-variables, or automatically search for credentials.
+variables, or automatically search for credentials. The compiled binary skips
+Bun's automatic dotenv loading. When running the source directly, use
+`bun --env-file=/dev/null src/cli.ts`. Use a trusted configuration for live checks:
+`apiKeyEnv` selects the environment variable sent as the provider credential.
 
 ## How a rule works
 
@@ -720,7 +724,7 @@ and untracked non-ignored files. Duplicate paths are collapsed.
 | Option | Purpose |
 |---|---|
 | `-c, --config <path>` | Configuration file; default `mushy-lint.yaml` |
-| `-d, --diff <ref>` | Limit targets to captured evidence overlapping changed lines |
+| `-d, --diff <ref>` | Limit targets to captured evidence overlapping changed lines. Empty revisions are rejected; omit the option to scan without a diff filter. |
 | `-f, --format text\|json` | Output format; default `text` |
 | `-j, --concurrency <n>` | Override configured parallel requests, from 1 to 40 |
 | `--dry-run` | Plan without provider calls or credential-file reads |
@@ -835,7 +839,9 @@ mushy-lint check src --sample 5 --seed review-1 \
 ```
 
 The directory is mode `0700`; its files are `0600`. The parent must exist.
-Existing artifact directories are rejected, not overwritten.
+Existing artifact directories are rejected, not overwritten. Keep other writers
+out of the new directory. Terminal status is not committed until its marker is
+published; an unresponsive artifact filesystem can delay that publication.
 
 | File | Purpose |
 |---|---|
@@ -847,7 +853,7 @@ Existing artifact directories are rejected, not overwritten.
 | `report.json` | Scored and unscored terminal outcomes |
 | `review.json` | One undecided review row per result |
 | `stderr.txt` | Captured runtime diagnostics |
-| `exit-status.txt` | Actual exit code |
+| `exit-status.txt` | Actual exit code; its absence means terminal artifacts were not committed |
 | `outcome.json` | Start/end times and exit status |
 
 Dry runs do not create a scored report or review ledger. Early failures can leave
@@ -945,11 +951,15 @@ supports flat, platform-neutral runtime dependencies and rejects unsupported
 dependency layouts. Rebuild pinned WASM grammars with `bun run build:grammars`;
 pins and licenses live under `grammars/`.
 
-Source analysis is in `src/check.ts`, extraction in `src/targets.ts`, and
-classification scheduling in `src/classification.ts`. The private System One
-wire adapter is in `src/jev.ts`; `src/report.ts` formats data.
-`planAnalysis` and `classifyPlan` support inspection and provider replay;
-`analyze` combines them for ordinary callers. Cross-file context providers,
+Source analysis (`src/check.ts`) plans evidence from regular source files;
+paths that resolve through symlinks are reported as incomplete coverage. Use a
+stable worktree: these checks do not isolate files from concurrent writers. Effect
+scopes own the parser, queries, subprocesses, and provider requests.
+`planAnalysis` and `classifyPlan` return Effects for inspection and replay;
+`analyze` combines them. Replay callers can supply an abort signal to keep
+completed scores and mark unfinished work as not evaluated. The System One adapter (`src/jev.ts`) sends only to
+the selected provider and does not follow redirects. `src/report.ts` formats
+evidence without running inference. Cross-file context providers,
 executable custom extractors, persistent caching, and cross-state prompt packing
 remain outside the implemented scope.
 
