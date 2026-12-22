@@ -1,5 +1,6 @@
 import { Cause, Context, Deferred, Duration, Effect, Layer, Ref, Result, Schedule, Schema } from "effect";
 import { RateLimiter } from "effect/persistence";
+import { batchPlacement } from "./batch-placement.ts";
 import type { ClassificationConfig } from "./config.ts";
 import { classificationCredential, type CredentialError } from "./credentials.ts";
 import {
@@ -21,6 +22,7 @@ import type {
 } from "./model.ts";
 
 import { Probability } from "./model.ts";
+import { retryDelay } from "./retry-delay.ts";
 
 function stateKey(state: EvidenceState): string {
   return JSON.stringify(
@@ -82,11 +84,12 @@ export const planClassification = Effect.fn("Classification.plan")(function* (
         yield* Effect.yieldNow;
       }
 
-      // Generated IDs are ASCII; each JSON field adds two quotes and a colon.
-      const valueBytes = providerQuestionBytes(item.question) + 3;
-      const singleBytes = emptyBytes + "q0".length + valueBytes;
+      const placement = batchPlacement(
+        batch.questions.size, batchBytes, emptyBytes,
+        providerQuestionBytes(item.question), config.maxQuestions, config.maxInputBytes,
+      );
 
-      if (singleBytes > config.maxInputBytes) {
+      if (placement.kind === "oversized") {
         for (const id of item.ids) {
           if (shouldYield()) {
             yield* Effect.yieldNow;
@@ -103,19 +106,13 @@ export const planClassification = Effect.fn("Classification.plan")(function* (
         continue;
       }
 
-      let id = `q${batch.questions.size}`;
-      const candidateBytes = batchBytes + id.length + valueBytes + Number(batch.questions.size > 0);
-
-      if (batch.questions.size >= config.maxQuestions || candidateBytes > config.maxInputBytes) {
+      if (placement.kind === "split") {
         batches.push(batch);
         batch = { state: group.state, questions: new Map() };
-        id = "q0";
-        batchBytes = singleBytes;
-      } else {
-        batchBytes = candidateBytes;
       }
 
-      batch.questions.set(id, item);
+      batchBytes = placement.bytes;
+      batch.questions.set(placement.id, item);
     }
 
     if (batch.questions.size > 0) {
@@ -141,10 +138,7 @@ function retryable(error: AttemptError): boolean {
 function retrySchedule(retries: number) {
   return Schedule.recurs(retries).pipe(
     Schedule.addDelay(({ input, attempt }: Schedule.Metadata<number, AttemptError>) =>
-      Effect.succeed(Duration.millis(Math.max(
-        input instanceof ProviderHttpError ? input.retryAfterMs : 0,
-        Math.min(1000 * 2 ** (attempt - 1), 10000),
-      )))
+      Effect.succeed(Duration.millis(retryDelay(attempt, input instanceof ProviderHttpError ? input.retryAfterMs : 0)))
     ),
   );
 }

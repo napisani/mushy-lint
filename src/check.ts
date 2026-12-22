@@ -5,13 +5,12 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Tree } from "web-tree-sitter";
 import type { Config, Rule, Section } from "./config.ts";
 import { compileFiles, matchesFiles, selectPlan, stratifiedFiles } from "./files.ts";
-import { type ChangedLines, overlaps } from "./git.ts";
-import { Probability } from "./model.ts";
+import { type ChangedLines, overlaps } from "./changed-lines.ts";
+import { joinOutcomes } from "./classification-outcomes.ts";
 import type {
   AnalysisPlan,
   AnalysisReport,
   Classification,
-  ClassificationRun,
   Evaluation,
   EvaluationResult,
   Failure,
@@ -388,63 +387,6 @@ export const planSample = Effect.fn("Source.sample")(function* (
 
   return { ...plan, sampling };
 });
-
-const validScore = Schema.is(Probability);
-
-function joinOutcomes(plan: AnalysisPlan, run: ClassificationRun) {
-  const outcomes = new Map<string, ClassificationRun["outcomes"][number][]>();
-  const expected = new Set(plan.evaluations.map((evaluation) => evaluation.id));
-  const executions = new Set(run.executions.map((execution) => execution.id));
-  const issues = [...plan.issues];
-
-  for (const outcome of run.outcomes) {
-    if (!expected.has(outcome.id)) {
-      issues.push({
-        reason: "request_failed",
-        message: `Classification returned unknown evaluation ID ${outcome.id}.`,
-      });
-      continue;
-    }
-
-    const items = outcomes.get(outcome.id) ?? [];
-    items.push(outcome);
-    outcomes.set(outcome.id, items);
-  }
-
-  const results: EvaluationResult[] = [...plan.results];
-
-  for (const evaluation of plan.evaluations) {
-    const answers = outcomes.get(evaluation.id) ?? [];
-    const answer = answers[0];
-
-    if (answers.length !== 1 || !answer) {
-      results.push({
-        ...evaluation,
-        status: "not_evaluated",
-        reason: "request_failed",
-        message: "Classification returned missing or duplicate answers.",
-      });
-    } else if (answer.status === "not_evaluated") {
-      results.push({ ...evaluation, status: "not_evaluated", reason: answer.reason, message: answer.message });
-    } else if (!validScore(answer.score) || !executions.has(answer.executionId)) {
-      results.push({
-        ...evaluation,
-        status: "not_evaluated",
-        reason: "request_failed",
-        message: "Classification returned an invalid score or execution attribution.",
-      });
-    } else {
-      results.push({ ...evaluation, status: "evaluated", score: answer.score, executionId: answer.executionId });
-    }
-  }
-
-  results.sort((a, b) =>
-    a.location.file.localeCompare(b.location.file) || a.location.startIndex - b.location.startIndex ||
-    a.id.localeCompare(b.id)
-  );
-
-  return { results, issues };
-}
 
 export const classifyPlan = Effect.fn("Classification.report")(
   function* <R>(

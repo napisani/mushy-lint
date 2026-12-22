@@ -929,6 +929,25 @@ regression fixtures; they do not establish behavioral skill performance.
 
 ## Development
 
+From the monorepo root, run `make test-tla FILTER=mushy-lint`. The
+[coverage model](tla/classification-coverage.tla.ts) represents two planned
+targets that may succeed or fail independently. The
+[report model](tla/report-coverage.tla.ts) calls the production coverage
+calculator with two targets and two sections, comparing pending, excluded,
+failed, and scored outcomes. [Changed lines](tla/changed-lines.tla.ts)
+checks real diff-range parsing, including filenames with spaces and quotes.
+The Git tests exercise octal-escaped UTF-8 paths that the checker cannot
+run through the host's `TextDecoder`. [Outcome joining](tla/outcome-joining.tla.ts)
+rejects invalid returns; [retry delay](tla/retry-delay.tla.ts) checks the backoff
+budget. [Batch placement](tla/batch-placement.tla.ts) checks JSON framing and
+size limits; [stratified selection](tla/stratified-selection.tla.ts) checks
+maximal uncovered-rule selection and tie-breaking. Native Bun tests verify
+UTF-8 sizing, complete task accounting, and deterministic sampling with real
+providers replaced by local fixtures. A native reference matrix checks that
+schema validation and config resolution agree on file sets, globs, targets,
+and conditions.
+
+
 From the package directory:
 
 ```bash

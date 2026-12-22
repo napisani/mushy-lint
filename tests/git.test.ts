@@ -3,7 +3,8 @@ import { runCommand } from "../src/command.ts";
 import { runTest, writeText } from "./helpers.ts";
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { changedLinesSince, listFiles, overlaps, parseUnifiedDiff } from "../src/git.ts";
+import { overlaps, parseUnifiedDiff } from "../src/changed-lines.ts";
+import { changedLinesSince, listFiles } from "../src/git.ts";
 
 const DIFF = `diff --git a/src/a.ts b/src/a.ts
 index 1111111..2222222 100644
@@ -111,13 +112,14 @@ describe("changedLinesSince", () => {
         ["config", "user.email", "t@t"],
         ["config", "user.name", "t"],
       ], (args) => runCommand({ command: "git", cwd: repo, args }));
-      yield* writeText(join(repo, "pkg/a.ts"), "one\ntwo\n");
+      const paths = ["a.ts", "with space.ts", "café.ts", 'a"b.ts', "line\nbreak.ts"];
+      yield* Effect.forEach(paths, (path) => writeText(join(repo, "pkg", path), "one\ntwo\n"));
       yield* runCommand({ command: "git", cwd: repo, args: ["add", "-A"] });
       yield* runCommand({ command: "git", cwd: repo, args: ["commit", "-qm", "init"] });
-      yield* writeText(join(repo, "pkg/a.ts"), "one\nTWO\nthree\n");
+      yield* Effect.forEach(paths, (path) => writeText(join(repo, "pkg", path), "one\nTWO\nthree\n"));
 
       const changed = yield* changedLinesSince({ ref: "HEAD", cwd: join(repo, "pkg") });
-      expect(changed).toEqual(new Map([["a.ts", [{ start: 2, end: 3 }]]]));
+      expect(changed).toEqual(new Map(paths.map((path) => [path, [{ start: 2, end: 3 }]])));
     }),
   );
 });

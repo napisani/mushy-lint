@@ -1,7 +1,8 @@
 import { Glob } from "bun";
+import { selectByCoverage } from "./stratified-selection.ts";
 import { createHash } from "node:crypto";
 import type { Config, Section } from "./config.ts";
-import type { ChangedLines } from "./git.ts";
+import type { ChangedLines } from "./changed-lines.ts";
 import type { AnalysisPlan } from "./model.ts";
 
 export function compileFiles(files: Section["files"]) {
@@ -43,40 +44,9 @@ export function stratifiedFiles(input: { plan: AnalysisPlan; count: number; seed
     coverage.set(evaluation.location.file, rules);
   }
 
-  const uncovered = new Set(input.plan.rules.map((rule) => JSON.stringify([rule.section, rule.rule])));
-  const selected = new Set<string>();
+  const rules = input.plan.rules.map((rule) => JSON.stringify([rule.section, rule.rule]));
 
-  while (selected.size < input.count && selected.size < ranked.length) {
-    let best: string | undefined;
-    let largest = -1;
-
-    for (const file of ranked) {
-      if (selected.has(file)) {
-        continue;
-      }
-
-      const size = [...coverage.get(file) ?? []].filter((rule) => uncovered.has(rule)).length;
-
-      if (size > largest) {
-        best = file;
-        largest = size;
-      }
-    }
-
-    if (best === undefined || largest === 0) {
-      break;
-    }
-
-    selected.add(best);
-
-    for (const rule of coverage.get(best) ?? []) {
-      uncovered.delete(rule);
-    }
-  }
-
-  const remaining = ranked.filter((file) => !selected.has(file)).slice(0, Math.max(0, input.count - selected.size));
-
-  return [...selected, ...remaining].sort();
+  return selectByCoverage(ranked, coverage, rules, input.count);
 }
 
 export function selectPlan(plan: AnalysisPlan, files: string[]): AnalysisPlan {

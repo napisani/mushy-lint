@@ -89,6 +89,48 @@ describe("classification", () => {
     }),
   );
   test(
+    "bounded task mixtures are partitioned exactly once by the real batch planner",
+    runTest(function* () {
+      for (const maxQuestions of [1, 2, 3]) {
+        for (const maxInputBytes of [256, 340, 800]) {
+          const tasks = [
+            task("same-a"),
+            task("same-b"),
+            task("different", "One more?"),
+            { ...task("oversized"), state: { code: ["é".repeat(1000)] } },
+            { ...task("other-state"), state: { code: ["other();"] } },
+          ];
+
+          const batchPlan = yield* planClassification(tasks, {
+            ...config,
+            maxQuestions,
+            maxInputBytes,
+          });
+
+          const ids = batchPlan.batches.flatMap((batch) =>
+            [...batch.questions.values()].flatMap(({ ids }) => ids)
+          );
+
+          expect([...ids, ...batchPlan.outcomes.map(({ id }) => id)].sort())
+            .toEqual(tasks.map(({ id }) => id).sort());
+          expect(
+            batchPlan.outcomes.every((outcome) =>
+              outcome.status === "not_evaluated" &&
+              outcome.reason === "input_too_large"
+            ),
+          ).toBe(true);
+          expect(
+            batchPlan.batches.every((batch) =>
+              batch.questions.size <= maxQuestions &&
+              Buffer.byteLength(providerPayload(config.model, batch)) <=
+                maxInputBytes
+            ),
+          ).toBe(true);
+        }
+      }
+    }),
+  );
+  test(
     "wire byte limits include UTF-8, escaping, punctuation and multi-digit question IDs",
     runTest(function* () {
       const tasks = Array.from({ length: 12 }, (_, index) => ({
