@@ -52,7 +52,7 @@ version 2 is required; there is no version-1 compatibility reader.
 
 The public repository is [napisani/mushy-lint](https://github.com/napisani/mushy-lint),
 mirrored from `pub/mushy-lint/` in the monorepo. The package is not published to npm.
-Use Bun 1.4.2 (the CI version) or newer to install from the lockfile. With
+Use Bun 1.4.2 or newer to install from the lockfile; CI uses Bun 1.5.0. With
 dependencies already installed, the source CLI runs on Bun 1.3.0 or newer.
 
 ```bash

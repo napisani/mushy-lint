@@ -1,5 +1,5 @@
 {
-  "lockHash": "a21ea650bf838a0d854151f0b39c64566d61cb3be9ca3202b59552e51afb025b",
+  "lockHash": "f8ac68c9357c2e78c8690d4702c097a7333f9c4b695697783438ed1d410398d5",
   "packages": {
     "@effect/platform-bun": {
       "url": "https://registry.npmjs.org/@effect/platform-bun/-/platform-bun-4.2.1.tgz",
@@ -26,16 +26,16 @@
       "hash": "sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw=="
     },
     "js-yaml": {
-      "url": "https://registry.npmjs.org/js-yaml/-/js-yaml-5.4.2.tgz",
-      "hash": "sha512-m+aqu+LwO1O6sIopafj8HUVl5aawITwZQe/yHpMCKjaWBaA/d07B/QdMb3529REftiU+RMMHL3Vlsw3hON7vWg=="
+      "url": "https://registry.npmjs.org/js-yaml/-/js-yaml-5.4.3.tgz",
+      "hash": "sha512-yzzNtgczwgoVHNigCyKTXcQJU4Y8t/ikU4UxXW0BvrLfHTGWZhsNcOT2s/a7vn81/4KqVnNmHjaUEPlvWnNwVw=="
     },
     "undici-types": {
       "url": "https://registry.npmjs.org/undici-types/-/undici-types-8.9.0.tgz",
       "hash": "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="
     },
     "web-tree-sitter": {
-      "url": "https://registry.npmjs.org/web-tree-sitter/-/web-tree-sitter-0.27.0.tgz",
-      "hash": "sha512-XK08gj6RwTMQatAG7uVRP8MunqotL/XC19vHgkSPKmELgbGPBj4ECvB8haHOUnyj6ls2B8t42UTro14zxGgAHg=="
+      "url": "https://registry.npmjs.org/web-tree-sitter/-/web-tree-sitter-0.27.3.tgz",
+      "hash": "sha512-SBd9kag4k16bwomKQ/vMEEAZGsgJkIGaDErvOrCPgRM9W1pPe5C3YOnmQnvEWovAEGEVccm+qgdt3rWkD8Q0pA=="
     },
     "ws": {
       "url": "https://registry.npmjs.org/ws/-/ws-8.23.2.tgz",

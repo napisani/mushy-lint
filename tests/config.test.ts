@@ -152,6 +152,13 @@ describe("config", () => {
     }),
   );
   test(
+    "parses a whitespace-only block scalar followed by a less-indented sibling",
+    runTest(function* () {
+      const document = yield* decodeYaml("a:\n  x: |+\n      \n  y: 1\n");
+      expect(document).toEqual({ a: { x: "\n", y: 1 } });
+    }),
+  );
+  test(
     "malformed YAML diagnostics explain known errors without a source excerpt",
     runTest(function* () {
       const error = yield* Effect.flip(parseConfig("secret: fixture-secret\ninvalid: ["));
