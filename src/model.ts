@@ -1,11 +1,16 @@
 import { type Effect, Schema } from "effect";
 import { Review, Target } from "./config.ts";
 
-export const EvidenceState = Schema.Record(Schema.String, Schema.Array(Schema.String));
+export const EvidenceState = Schema.Record(
+  Schema.String,
+  Schema.Array(Schema.String),
+);
 
 export type EvidenceState = typeof EvidenceState.Type;
 
-export const Probability = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
+export const Probability = Schema.Finite.check(
+  Schema.isBetween({ minimum: 0, maximum: 1 }),
+);
 
 const SourceLocation = Schema.Struct({
   file: Schema.String,
@@ -45,8 +50,16 @@ const Evaluation = Schema.Struct({
 
 export type Evaluation = typeof Evaluation.Type;
 
-const Scored = Schema.Struct({ status: Schema.Literal("evaluated"), score: Probability, executionId: Schema.String });
-const NotEvaluated = Failure.mapFields((fields) => ({ ...fields, status: Schema.Literal("not_evaluated") }));
+const Scored = Schema.Struct({
+  status: Schema.Literal("evaluated"),
+  score: Probability,
+  executionId: Schema.String,
+});
+
+const NotEvaluated = Failure.mapFields((fields) => ({
+  ...fields,
+  status: Schema.Literal("not_evaluated"),
+}));
 
 const EvaluationResult = Schema.Union([
   Evaluation.mapFields((fields) => ({ ...fields, ...Scored.fields })),
@@ -77,19 +90,30 @@ const RuleRecord = Schema.Struct({
       language: Schema.optionalKey(Schema.Literal("typescript")),
     })),
   ]),
-  includeIf: Schema.optional(Schema.Struct({ name: Schema.String, query: Schema.String })),
+  includeIf: Schema.optional(
+    Schema.Struct({ name: Schema.String, query: Schema.String }),
+  ),
   context: Patterns,
   review: Schema.toType(Review),
-  files: Schema.Struct({ section: Schema.Struct({ include: Patterns, exclude: Patterns }), ruleExcludes: Patterns }),
+  files: Schema.Struct({
+    section: Schema.Struct({ include: Patterns, exclude: Patterns }),
+    ruleExcludes: Patterns,
+  }),
 });
 
 export type RuleRecord = typeof RuleRecord.Type;
 
-const Exclusion = Schema.Struct({ section: Schema.String, rule: Schema.String, count: Schema.mutableKey(Schema.Int) });
+const Exclusion = Schema.Struct({
+  section: Schema.String,
+  rule: Schema.String,
+  count: Schema.mutableKey(Schema.Int),
+});
 
 const SourceRecord = Schema.Struct({
   file: Schema.String,
-  sha256: Schema.mutableKey(Schema.NullOr(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)))),
+  sha256: Schema.mutableKey(
+    Schema.NullOr(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
+  ),
   bytes: Schema.mutableKey(Schema.NullOr(Schema.Int)),
   targets: Schema.mutableKey(Schema.Int),
   exclusions: Schema.mutable(Schema.Array(Exclusion)),
@@ -109,7 +133,11 @@ export const RuleCoverage = Schema.Struct({
 export type RuleCoverage = typeof RuleCoverage.Type;
 
 export const Sampling = Schema.Union([
-  Schema.Struct({ mode: Schema.Literal("all"), candidates: Schema.Int, files: Patterns }),
+  Schema.Struct({
+    mode: Schema.Literal("all"),
+    candidates: Schema.Int,
+    files: Patterns,
+  }),
   Schema.Struct({
     mode: Schema.Literals(["random", "rule-stratified"]),
     seed: Schema.String,
@@ -121,7 +149,10 @@ export const Sampling = Schema.Union([
 
 export type Sampling = typeof Sampling.Type;
 
-const ClassificationIdentity = Schema.Struct({ provider: Schema.String, model: Schema.String });
+const ClassificationIdentity = Schema.Struct({
+  provider: Schema.String,
+  model: Schema.String,
+});
 
 const Summary = Schema.Struct({
   files: Schema.mutableKey(Schema.Int),
@@ -148,7 +179,12 @@ export const PlanWithCoverage = AnalysisPlan.mapFields((fields) => ({
 }));
 
 const TaskId = { id: Schema.String };
-const ClassificationTask = Schema.Struct({ ...TaskId, state: EvidenceState, question: Schema.String });
+
+const ClassificationTask = Schema.Struct({
+  ...TaskId,
+  state: EvidenceState,
+  question: Schema.String,
+});
 
 export type ClassificationTask = typeof ClassificationTask.Type;
 
@@ -166,7 +202,11 @@ const ClassificationExecution = Schema.Struct({
   returnedModel: Schema.optional(Schema.String),
   requestId: Schema.optional(Schema.String),
   usage: Schema.optional(
-    Schema.Struct({ inputTokens: Schema.Int, outputTokens: Schema.Int, cost: Schema.optional(Schema.Finite) }),
+    Schema.Struct({
+      inputTokens: Schema.Int,
+      outputTokens: Schema.Int,
+      cost: Schema.optional(Schema.Finite),
+    }),
   ),
   attempts: Schema.Int,
   status: Schema.Literals(["succeeded", "failed"]),
@@ -184,7 +224,10 @@ export type ClassificationRun = typeof ClassificationRun.Type;
 export interface Classification<R = never> {
   readonly provider: string;
   readonly model: string;
-  classify(tasks: readonly ClassificationTask[], signal?: AbortSignal): Effect.Effect<ClassificationRun, never, R>;
+  classify(
+    tasks: readonly ClassificationTask[],
+    signal?: AbortSignal,
+  ): Effect.Effect<ClassificationRun, never, R>;
 }
 
 export const AnalysisReport = Schema.Struct({

@@ -1,4 +1,8 @@
-import type { AnalysisPlan, ClassificationRun, EvaluationResult } from "./model.ts";
+import type {
+  AnalysisPlan,
+  ClassificationRun,
+  EvaluationResult,
+} from "./model.ts";
 
 export function joinOutcomes(plan: AnalysisPlan, run: ClassificationRun) {
   const outcomes = new Map<string, ClassificationRun["outcomes"][number][]>();
@@ -34,22 +38,40 @@ export function joinOutcomes(plan: AnalysisPlan, run: ClassificationRun) {
         message: "Classification returned missing or duplicate answers.",
       });
     } else if (answer.status === "not_evaluated") {
-      results.push({ ...evaluation, status: "not_evaluated", reason: answer.reason, message: answer.message });
-    } else if (!Number.isFinite(answer.score) || answer.score < 0 || answer.score > 1 || !executions.has(answer.executionId)) {
+      results.push({
+        ...evaluation,
+        status: "not_evaluated",
+        reason: answer.reason,
+        message: answer.message,
+      });
+    } else if (
+      !Number.isFinite(answer.score) ||
+      answer.score < 0 ||
+      answer.score > 1 ||
+      !executions.has(answer.executionId)
+    ) {
       results.push({
         ...evaluation,
         status: "not_evaluated",
         reason: "request_failed",
-        message: "Classification returned an invalid score or execution attribution.",
+        message:
+          "Classification returned an invalid score or execution attribution.",
       });
     } else {
-      results.push({ ...evaluation, status: "evaluated", score: answer.score, executionId: answer.executionId });
+      results.push({
+        ...evaluation,
+        status: "evaluated",
+        score: answer.score,
+        executionId: answer.executionId,
+      });
     }
   }
 
-  results.sort((a, b) =>
-    a.location.file.localeCompare(b.location.file) || a.location.startIndex - b.location.startIndex ||
-    a.id.localeCompare(b.id)
+  results.sort(
+    (a, b) =>
+      a.location.file.localeCompare(b.location.file) ||
+      a.location.startIndex - b.location.startIndex ||
+      a.id.localeCompare(b.id),
   );
 
   return { results, issues };

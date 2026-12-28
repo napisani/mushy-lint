@@ -16,7 +16,9 @@ export function selectByCoverage(
         continue;
       }
 
-      const size = [...coverage.get(file) ?? []].filter((rule) => uncovered.has(rule)).length;
+      const size = [...(coverage.get(file) ?? [])].filter((rule) =>
+        uncovered.has(rule),
+      ).length;
 
       if (size > largest) {
         best = file;
@@ -35,7 +37,9 @@ export function selectByCoverage(
     }
   }
 
-  const remaining = ranked.filter((file) => !selected.has(file)).slice(0, Math.max(0, count - selected.size));
+  const remaining = ranked
+    .filter((file) => !selected.has(file))
+    .slice(0, Math.max(0, count - selected.size));
 
   return [...selected, ...remaining].sort();
 }

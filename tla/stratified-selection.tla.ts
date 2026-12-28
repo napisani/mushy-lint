@@ -17,10 +17,11 @@ export function candidates(
 export function FirstSelectionMaximizesUncoveredRulesAndTiesFollowRanking(): boolean {
   const ranked = swapped ? ["c", "b", "a"] : ["a", "b", "c"];
 
-  const coverage = new Map([["a", new Set(["r1"])], [
-    "b",
-    new Set(coverBoth ? ["r1", "r2"] : ["r1"]),
-  ], ["c", new Set(["r2"])]]);
+  const coverage = new Map([
+    ["a", new Set(["r1"])],
+    ["b", new Set(coverBoth ? ["r1", "r2"] : ["r1"])],
+    ["c", new Set(["r2"])],
+  ]);
 
   const output = selectByCoverage(ranked, coverage, ["r1", "r2"], count);
 
@@ -32,7 +33,9 @@ export function FirstSelectionMaximizesUncoveredRulesAndTiesFollowRanking(): boo
     return output[0] === (coverBoth ? "b" : ranked[0]) && output.length === 1;
   }
 
-  return new Set(output).size === count &&
+  return (
+    new Set(output).size === count &&
     output.some((file) => coverage.get(file)?.has("r1")) &&
-    output.some((file) => coverage.get(file)?.has("r2"));
+    output.some((file) => coverage.get(file)?.has("r2"))
+  );
 }

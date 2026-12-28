@@ -3,22 +3,35 @@ import { TestClock } from "effect/testing";
 import { runTest } from "./helpers.ts";
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { createClassification, createLiveClassification, planClassification } from "../src/classification.ts";
+import {
+  createClassification,
+  createLiveClassification,
+  planClassification,
+} from "../src/classification.ts";
 import { captureCommand } from "../src/command.ts";
 import { decodeClassificationConfig } from "../src/config.ts";
-import type { ClassificationBatch, ClassificationProvider, ProviderResponse } from "../src/jev.ts";
+import type {
+  ClassificationBatch,
+  ClassificationProvider,
+  ProviderResponse,
+} from "../src/jev.ts";
 import { ProviderHttpError, providerPayload } from "../src/jev.ts";
 import type { ClassificationTask } from "../src/model.ts";
 
 const config = decodeClassificationConfig({ retries: 0 });
 
-const task = (id: string, question = "Does code work?"): ClassificationTask => ({
+const task = (
+  id: string,
+  question = "Does code work?",
+): ClassificationTask => ({
   id,
   state: { code: ["work();"] },
   question,
 });
 
-function recordingProvider(): ClassificationProvider & { batches: ClassificationBatch[] } {
+function recordingProvider(): ClassificationProvider & {
+  batches: ClassificationBatch[];
+} {
   const batches: ClassificationBatch[] = [];
 
   return {
@@ -45,16 +58,19 @@ describe("classification", () => {
     runTest(function* () {
       const provider = recordingProvider();
 
-      const run = yield* (yield* createClassification({ config, provider })).classify([
-        task("a"),
-        task("b"),
-        task("c", "Is code async?"),
-      ]);
+      const run = yield* (yield* createClassification({
+        config,
+        provider,
+      })).classify([task("a"), task("b"), task("c", "Is code async?")]);
 
       expect(provider.batches).toHaveLength(1);
       expect(provider.batches[0]?.questions.size).toBe(2);
       expect(run.outcomes).toHaveLength(3);
-      expect(run.outcomes.every((answer) => answer.status === "evaluated" && answer.score === 0.42)).toBe(true);
+      expect(
+        run.outcomes.every(
+          (answer) => answer.status === "evaluated" && answer.score === 0.42,
+        ),
+      ).toBe(true);
       expect(run.executions).toHaveLength(1);
     }),
   );
@@ -62,10 +78,26 @@ describe("classification", () => {
     "object key order is canonical but source text and list order remain significant",
     runTest(function* () {
       const tasks: ClassificationTask[] = [
-        { id: "a", state: { code: ["x"], names: ["a", "b"] }, question: "same" },
-        { id: "b", state: { names: ["a", "b"], code: ["x"] }, question: "same" },
-        { id: "c", state: { code: ["x "], names: ["a", "b"] }, question: "same" },
-        { id: "d", state: { code: ["x"], names: ["b", "a"] }, question: "same" },
+        {
+          id: "a",
+          state: { code: ["x"], names: ["a", "b"] },
+          question: "same",
+        },
+        {
+          id: "b",
+          state: { names: ["a", "b"], code: ["x"] },
+          question: "same",
+        },
+        {
+          id: "c",
+          state: { code: ["x "], names: ["a", "b"] },
+          question: "same",
+        },
+        {
+          id: "d",
+          state: { code: ["x"], names: ["b", "a"] },
+          question: "same",
+        },
       ];
 
       const plan = yield* planClassification(tasks, config);
@@ -76,15 +108,21 @@ describe("classification", () => {
     "splits question groups without narrowing evidence",
     runTest(function* () {
       const provider = recordingProvider();
-      const limited = decodeClassificationConfig({ retries: 0, maxQuestions: 1 });
 
-      const run = yield* (yield* createClassification({ config: limited, provider })).classify([
-        task("a", "first"),
-        task("b", "second"),
-      ]);
+      const limited = decodeClassificationConfig({
+        retries: 0,
+        maxQuestions: 1,
+      });
+
+      const run = yield* (yield* createClassification({
+        config: limited,
+        provider,
+      })).classify([task("a", "first"), task("b", "second")]);
 
       expect(provider.batches).toHaveLength(2);
-      expect(provider.batches.every((batch) => batch.state.code?.[0] === "work();")).toBe(true);
+      expect(
+        provider.batches.every((batch) => batch.state.code?.[0] === "work();"),
+      ).toBe(true);
       expect(run.outcomes).toHaveLength(2);
     }),
   );
@@ -108,22 +146,25 @@ describe("classification", () => {
           });
 
           const ids = batchPlan.batches.flatMap((batch) =>
-            [...batch.questions.values()].flatMap(({ ids }) => ids)
+            [...batch.questions.values()].flatMap(({ ids }) => ids),
           );
 
-          expect([...ids, ...batchPlan.outcomes.map(({ id }) => id)].sort())
-            .toEqual(tasks.map(({ id }) => id).sort());
           expect(
-            batchPlan.outcomes.every((outcome) =>
-              outcome.status === "not_evaluated" &&
-              outcome.reason === "input_too_large"
+            [...ids, ...batchPlan.outcomes.map(({ id }) => id)].sort(),
+          ).toEqual(tasks.map(({ id }) => id).sort());
+          expect(
+            batchPlan.outcomes.every(
+              (outcome) =>
+                outcome.status === "not_evaluated" &&
+                outcome.reason === "input_too_large",
             ),
           ).toBe(true);
           expect(
-            batchPlan.batches.every((batch) =>
-              batch.questions.size <= maxQuestions &&
-              Buffer.byteLength(providerPayload(config.model, batch)) <=
-                maxInputBytes
+            batchPlan.batches.every(
+              (batch) =>
+                batch.questions.size <= maxQuestions &&
+                Buffer.byteLength(providerPayload(config.model, batch)) <=
+                  maxInputBytes,
             ),
           ).toBe(true);
         }
@@ -147,12 +188,30 @@ describe("classification", () => {
       }
 
       const capacity = Buffer.byteLength(providerPayload(config.model, first));
-      const plan = yield* planClassification(tasks, { ...config, maxInputBytes: capacity });
-      expect(plan.batches.map((batch) => batch.questions.size)).toEqual([11, 1]);
+
+      const plan = yield* planClassification(tasks, {
+        ...config,
+        maxInputBytes: capacity,
+      });
+
+      expect(plan.batches.map((batch) => batch.questions.size)).toEqual([
+        11, 1,
+      ]);
       expect(plan.outcomes).toEqual([]);
-      expect(Buffer.byteLength(providerPayload(config.model, plan.batches[0] ?? first))).toBe(capacity);
-      const smaller = yield* planClassification(tasks, { ...config, maxInputBytes: capacity - 1 });
-      expect(smaller.batches.map((batch) => batch.questions.size)).toEqual([10, 2]);
+      expect(
+        Buffer.byteLength(
+          providerPayload(config.model, plan.batches[0] ?? first),
+        ),
+      ).toBe(capacity);
+
+      const smaller = yield* planClassification(tasks, {
+        ...config,
+        maxInputBytes: capacity - 1,
+      });
+
+      expect(smaller.batches.map((batch) => batch.questions.size)).toEqual([
+        10, 2,
+      ]);
     }),
   );
   test(
@@ -164,33 +223,56 @@ describe("classification", () => {
         config: decodeClassificationConfig({ maxInputBytes: 256, retries: 0 }),
         provider,
       })).classify([
-        { id: "big", state: { code: ["x".repeat(1000)] }, question: "Does it work?" },
+        {
+          id: "big",
+          state: { code: ["x".repeat(1000)] },
+          question: "Does it work?",
+        },
       ]);
 
       expect(provider.batches).toEqual([]);
-      expect(run.outcomes).toEqual([{
-        id: "big",
-        status: "not_evaluated",
-        reason: "input_too_large",
-        message: "Complete evidence and question exceed maxInputBytes.",
-      }]);
+      expect(run.outcomes).toEqual([
+        {
+          id: "big",
+          status: "not_evaluated",
+          reason: "input_too_large",
+          message: "Complete evidence and question exceed maxInputBytes.",
+        },
+      ]);
     }),
   );
   test(
     "preserves every failure row for one very large oversized group",
     runTest(function* () {
       const provider = recordingProvider();
-      const classifier = yield* createClassification({ config: { ...config, maxInputBytes: 256 }, provider });
+
+      const classifier = yield* createClassification({
+        config: { ...config, maxInputBytes: 256 },
+        provider,
+      });
+
       const state = { code: ["x".repeat(256)] };
       const length = 800_000;
-      const tasks = Array.from({ length }, (_, index) => ({ id: String(index), state, question: "Does it work?" }));
+
+      const tasks = Array.from({ length }, (_, index) => ({
+        id: String(index),
+        state,
+        question: "Does it work?",
+      }));
+
       const result = yield* classifier.classify(tasks);
 
       expect(provider.batches).toHaveLength(0);
       expect(result.executions).toHaveLength(0);
       expect(result.outcomes).toHaveLength(length);
-      expect(result.outcomes[0]).toMatchObject({ id: "0", reason: "input_too_large" });
-      expect(result.outcomes.at(-1)).toMatchObject({ id: String(length - 1), reason: "input_too_large" });
+      expect(result.outcomes[0]).toMatchObject({
+        id: "0",
+        reason: "input_too_large",
+      });
+      expect(result.outcomes.at(-1)).toMatchObject({
+        id: String(length - 1),
+        reason: "input_too_large",
+      });
     }),
   );
   test(
@@ -234,17 +316,27 @@ describe("classification", () => {
         model: "test",
         classify: () =>
           Effect.sync(() => {
-            return { model: "test", scores: new Map([["q0", 0.8]]), failures: new Map() };
+            return {
+              model: "test",
+              scores: new Map([["q0", 0.8]]),
+              failures: new Map(),
+            };
           }),
       };
 
-      const run = yield* (yield* createClassification({ config, provider })).classify([
-        task("a", "first"),
-        task("b", "second"),
-      ]);
+      const run = yield* (yield* createClassification({
+        config,
+        provider,
+      })).classify([task("a", "first"), task("b", "second")]);
 
-      expect(run.outcomes[0]).toMatchObject({ status: "evaluated", score: 0.8 });
-      expect(run.outcomes[1]).toMatchObject({ status: "not_evaluated", reason: "request_failed" });
+      expect(run.outcomes[0]).toMatchObject({
+        status: "evaluated",
+        score: 0.8,
+      });
+      expect(run.outcomes[1]).toMatchObject({
+        status: "not_evaluated",
+        reason: "request_failed",
+      });
     }),
   );
   test(
@@ -256,30 +348,31 @@ describe("classification", () => {
       const provider: ClassificationProvider = {
         name: "fixture",
         model: "fixture",
-        classify: Effect.fnUntraced(
-          function* (batch: ClassificationBatch): Effect.fn.Return<ProviderResponse, ProviderHttpError> {
-            active++;
-            peak = Math.max(peak, active);
-            yield* Effect.sleep("40 millis");
-            active--;
+        classify: Effect.fnUntraced(function* (
+          batch: ClassificationBatch,
+        ): Effect.fn.Return<ProviderResponse, ProviderHttpError> {
+          active++;
+          peak = Math.max(peak, active);
+          yield* Effect.sleep("40 millis");
+          active--;
 
-            return {
-              model: "fixture",
-              scores: new Map([...batch.questions.keys()].map((id) => [id, 0.5])),
-              failures: new Map(),
-            };
-          },
-        ),
+          return {
+            model: "fixture",
+            scores: new Map([...batch.questions.keys()].map((id) => [id, 0.5])),
+            failures: new Map(),
+          };
+        }),
       };
 
       yield* (yield* createClassification({
         config: decodeClassificationConfig({ concurrency: 2, retries: 0 }),
         provider,
       })).classify(
-        Array.from(
-          { length: 5 },
-          (_, index) => ({ id: String(index), state: { code: [String(index)] }, question: "same" }),
-        ),
+        Array.from({ length: 5 }, (_, index) => ({
+          id: String(index),
+          state: { code: [String(index)] },
+          question: "same",
+        })),
       );
       expect(peak).toBeLessThanOrEqual(2);
     }),
@@ -293,18 +386,25 @@ describe("classification", () => {
         const provider: ClassificationProvider = {
           name: "fixture",
           model: "fixture",
-          classify: Effect.fnUntraced(
-            function* (batch: ClassificationBatch): Effect.fn.Return<ProviderResponse, ProviderHttpError> {
-              const key = batch.state.code?.[0];
-              starts.push({ key, at: yield* Clock.currentTimeMillis });
+          classify: Effect.fnUntraced(function* (
+            batch: ClassificationBatch,
+          ): Effect.fn.Return<ProviderResponse, ProviderHttpError> {
+            const key = batch.state.code?.[0];
+            starts.push({ key, at: yield* Clock.currentTimeMillis });
 
-              if (key === "retry") {
-                return yield* new ProviderHttpError({ status: 429, retryAfterMs: 1500 });
-              }
+            if (key === "retry") {
+              return yield* new ProviderHttpError({
+                status: 429,
+                retryAfterMs: 1500,
+              });
+            }
 
-              return { model: "fixture", scores: new Map([["q0", 0.5]]), failures: new Map() };
-            },
-          ),
+            return {
+              model: "fixture",
+              scores: new Map([["q0", 0.5]]),
+              failures: new Map(),
+            };
+          }),
         };
 
         const classification = yield* createClassification({
@@ -313,16 +413,25 @@ describe("classification", () => {
         });
 
         const fiber = yield* Effect.forkChild(
-          classification.classify([{ ...task("a"), state: { code: ["retry"] } }, task("b")]),
+          classification.classify([
+            { ...task("a"), state: { code: ["retry"] } },
+            task("b"),
+          ]),
         );
 
         yield* TestClock.adjust("4 seconds");
         const run = yield* Fiber.join(fiber);
-        expect(starts).toEqual([{ key: "retry", at: 0 }, { key: "work();", at: 250 }, { key: "retry", at: 1500 }]);
-        expect(run.executions.map((entry) => [entry.attempts, entry.status])).toEqual([[2, "failed"], [
-          1,
-          "succeeded",
-        ]]);
+        expect(starts).toEqual([
+          { key: "retry", at: 0 },
+          { key: "work();", at: 250 },
+          { key: "retry", at: 1500 },
+        ]);
+        expect(
+          run.executions.map((entry) => [entry.attempts, entry.status]),
+        ).toEqual([
+          [2, "failed"],
+          [1, "succeeded"],
+        ]);
       }).pipe(Effect.provide(TestClock.layer()));
     }),
   );
@@ -335,21 +444,44 @@ describe("classification", () => {
         const provider: ClassificationProvider = {
           name: "fixture",
           model: "fixture",
-          classify: Effect.fnUntraced(function* (): Effect.fn.Return<ProviderResponse, ProviderHttpError> {
+          classify: Effect.fnUntraced(function* (): Effect.fn.Return<
+            ProviderResponse,
+            ProviderHttpError
+          > {
             if (++calls === 1) {
-              return yield* new ProviderHttpError({ status: 429, retryAfterMs: 0 });
+              return yield* new ProviderHttpError({
+                status: 429,
+                retryAfterMs: 0,
+              });
             }
 
-            return { model: "fixture", scores: new Map([["q0", 0.5]]), failures: new Map() };
+            return {
+              model: "fixture",
+              scores: new Map([["q0", 0.5]]),
+              failures: new Map(),
+            };
           }),
         };
 
-        const classification = yield* createClassification({ config: { ...config, retries: 1 }, provider });
-        const fiber = yield* Effect.forkChild(classification.classify([task("a")]));
+        const classification = yield* createClassification({
+          config: { ...config, retries: 1 },
+          provider,
+        });
+
+        const fiber = yield* Effect.forkChild(
+          classification.classify([task("a")]),
+        );
+
         yield* TestClock.adjust("2 seconds");
         const result = yield* Fiber.join(fiber);
-        expect(result.executions[0]).toMatchObject({ attempts: 2, status: "succeeded" });
-        expect(result.outcomes[0]).toMatchObject({ status: "evaluated", score: 0.5 });
+        expect(result.executions[0]).toMatchObject({
+          attempts: 2,
+          status: "succeeded",
+        });
+        expect(result.outcomes[0]).toMatchObject({
+          status: "evaluated",
+          score: 0.5,
+        });
       }).pipe(Effect.provide(TestClock.layer()));
     }),
   );
@@ -365,14 +497,23 @@ describe("classification", () => {
           classify: Effect.fnUntraced(function* () {
             times.push(yield* Clock.currentTimeMillis);
 
-            return { model: "fixture", scores: new Map([["q0", 0.5]]), failures: new Map() };
+            return {
+              model: "fixture",
+              scores: new Map([["q0", 0.5]]),
+              failures: new Map(),
+            };
           }),
         };
 
-        const classification = yield* createClassification({ config: { ...config, requestsPerSecond: 1 }, provider });
+        const classification = yield* createClassification({
+          config: { ...config, requestsPerSecond: 1 },
+          provider,
+        });
 
         const fiber = yield* Effect.forkChild(
-          classification.classify([task("a")]).pipe(Effect.andThen(classification.classify([task("b")]))),
+          classification
+            .classify([task("a")])
+            .pipe(Effect.andThen(classification.classify([task("b")]))),
         );
 
         yield* TestClock.adjust("2 seconds");
@@ -395,7 +536,10 @@ describe("classification", () => {
             calls++;
             yield* Deferred.succeed(first, undefined);
 
-            return yield* new ProviderHttpError({ status: 429, retryAfterMs: 5000 });
+            return yield* new ProviderHttpError({
+              status: 429,
+              retryAfterMs: 5000,
+            });
           }),
         };
 
@@ -405,7 +549,10 @@ describe("classification", () => {
         });
 
         const fiber = yield* Effect.forkChild(
-          classification.classify([task("a"), { ...task("b"), state: { code: ["second"] } }]),
+          classification.classify([
+            task("a"),
+            { ...task("b"), state: { code: ["second"] } },
+          ]),
         );
 
         yield* Deferred.await(first);
@@ -431,7 +578,11 @@ describe("classification", () => {
         }),
       };
 
-      const classification = yield* createClassification({ config: { ...config, retries: 2 }, provider });
+      const classification = yield* createClassification({
+        config: { ...config, retries: 2 },
+        provider,
+      });
+
       const exit = yield* Effect.exit(classification.classify([task("a")]));
       expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
       expect(calls).toBe(1);
@@ -458,7 +609,10 @@ describe("classification", () => {
       })).classify([task("denied")]);
 
       expect(calls).toBe(1);
-      expect(run.outcomes[0]).toMatchObject({ status: "not_evaluated", reason: "request_failed" });
+      expect(run.outcomes[0]).toMatchObject({
+        status: "not_evaluated",
+        reason: "request_failed",
+      });
     }),
   );
   test(
@@ -470,11 +624,15 @@ describe("classification", () => {
         retries: 0,
       });
 
-      const local = yield* (yield* createLiveClassification({ config: limited })).classify([{
-        id: "huge",
-        state: { code: ["x".repeat(1000)] },
-        question: "check",
-      }]);
+      const local = yield* (yield* createLiveClassification({
+        config: limited,
+      })).classify([
+        {
+          id: "huge",
+          state: { code: ["x".repeat(1000)] },
+          question: "check",
+        },
+      ]);
 
       expect(local.outcomes[0]).toMatchObject({ reason: "input_too_large" });
 
@@ -486,8 +644,15 @@ describe("classification", () => {
         }),
       };
 
-      const remote = yield* (yield* createClassification({ config, provider })).classify([task("remote")]);
-      expect(remote.outcomes[0]).toMatchObject({ status: "not_evaluated", reason: "input_too_large" });
+      const remote = yield* (yield* createClassification({
+        config,
+        provider,
+      })).classify([task("remote")]);
+
+      expect(remote.outcomes[0]).toMatchObject({
+        status: "not_evaluated",
+        reason: "input_too_large",
+      });
     }),
   );
   test(
@@ -495,10 +660,18 @@ describe("classification", () => {
     runTest(function* () {
       const provider = recordingProvider();
       const classification = yield* createClassification({ config, provider });
-      const run = yield* classification.classify([task("cancelled")], AbortSignal.abort());
+
+      const run = yield* classification.classify(
+        [task("cancelled")],
+        AbortSignal.abort(),
+      );
+
       expect(provider.batches).toEqual([]);
       expect(run.executions).toEqual([]);
-      expect(run.outcomes[0]).toMatchObject({ status: "not_evaluated", reason: "request_failed" });
+      expect(run.outcomes[0]).toMatchObject({
+        status: "not_evaluated",
+        reason: "request_failed",
+      });
     }),
   );
   test(
@@ -513,7 +686,11 @@ describe("classification", () => {
         model: "fixture",
         classify: Effect.fnUntraced(function* () {
           if (++calls === 1) {
-            return { model: "fixture", scores: new Map([["q0", 0.42]]), failures: new Map() };
+            return {
+              model: "fixture",
+              scores: new Map([["q0", 0.42]]),
+              failures: new Map(),
+            };
           }
 
           yield* Deferred.succeed(started, undefined);
@@ -522,13 +699,23 @@ describe("classification", () => {
         }),
       };
 
-      const classification = yield* createClassification({ config: { ...config, concurrency: 1 }, provider });
+      const classification = yield* createClassification({
+        config: { ...config, concurrency: 1 },
+        provider,
+      });
 
       const fiber = yield* Effect.forkChild(
-        classification.classify([task("a"), { ...task("b"), state: { code: ["2"] } }, {
-          ...task("c"),
-          state: { code: ["3"] },
-        }], controller.signal),
+        classification.classify(
+          [
+            task("a"),
+            { ...task("b"), state: { code: ["2"] } },
+            {
+              ...task("c"),
+              state: { code: ["3"] },
+            },
+          ],
+          controller.signal,
+        ),
       );
 
       yield* Deferred.await(started);
@@ -557,22 +744,34 @@ describe("classification", () => {
           calls++;
           yield* Deferred.succeed(started, undefined);
 
-          return yield* Effect.never.pipe(Effect.ensuring(Effect.sync(() => {
-            released = true;
-          })));
+          return yield* Effect.never.pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                released = true;
+              }),
+            ),
+          );
         }),
       };
 
-      const classification = yield* createClassification({ config: { ...config, concurrency: 1 }, provider });
+      const classification = yield* createClassification({
+        config: { ...config, concurrency: 1 },
+        provider,
+      });
 
       const fiber = yield* Effect.forkChild(
-        classification.classify([task("a"), { ...task("b"), state: { code: ["second"] } }]),
+        classification.classify([
+          task("a"),
+          { ...task("b"), state: { code: ["second"] } },
+        ]),
       );
 
       yield* Deferred.await(started);
       yield* Fiber.interrupt(fiber);
       const exit = yield* Fiber.await(fiber);
-      expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true);
+      expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(
+        true,
+      );
       expect(calls).toBe(1);
       expect(released).toBe(true);
     }),

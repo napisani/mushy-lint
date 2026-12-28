@@ -1,5 +1,12 @@
 import { Effect, Schema } from "effect";
-import { exists, readJson, readText, runTest, suiteDirectory, writeText } from "./helpers.ts";
+import {
+  exists,
+  readJson,
+  readText,
+  runTest,
+  suiteDirectory,
+  writeText,
+} from "./helpers.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { type Config, parseConfig } from "../src/config.ts";
@@ -8,7 +15,9 @@ import { eligibleFiles } from "../src/files.ts";
 import { ruleCoverage } from "../src/report.ts";
 
 const isMonorepo = await runTest(function* () {
-  return yield* exists(new URL("../../../scripts/lib/projects.ts", import.meta.url));
+  return yield* exists(
+    new URL("../../../scripts/lib/projects.ts", import.meta.url),
+  );
 })();
 
 const monorepoTest = test.skipIf(!isMonorepo);
@@ -16,7 +25,11 @@ let config: Config;
 let fixture: string;
 
 const Labels = Schema.Array(
-  Schema.Struct({ rule: Schema.String, expectedYes: Schema.Boolean, codeContains: Schema.String }),
+  Schema.Struct({
+    rule: Schema.String,
+    expectedYes: Schema.Boolean,
+    codeContains: Schema.String,
+  }),
 );
 
 let labels: typeof Labels.Type;
@@ -24,24 +37,35 @@ const root = new URL("../../../", import.meta.url);
 const directory = suiteDirectory("mushy-monorepo-config-");
 let cwd: string;
 
-beforeAll(runTest(function* () {
-  if (!isMonorepo) {
-    return;
-  }
+beforeAll(
+  runTest(function* () {
+    if (!isMonorepo) {
+      return;
+    }
 
-  config = yield* parseConfig(yield* readText(new URL("../../../mushy-lint.yaml", import.meta.url)));
-  cwd = yield* directory.create;
-  fixture = yield* readText(new URL("./fixtures/monorepo-rules.ts", import.meta.url));
-  labels = yield* readJson(Labels, new URL("./fixtures/monorepo-rule-labels.json", import.meta.url));
-}));
+    config = yield* parseConfig(
+      yield* readText(new URL("../../../mushy-lint.yaml", import.meta.url)),
+    );
+    cwd = yield* directory.create;
+    fixture = yield* readText(
+      new URL("./fixtures/monorepo-rules.ts", import.meta.url),
+    );
+    labels = yield* readJson(
+      Labels,
+      new URL("./fixtures/monorepo-rule-labels.json", import.meta.url),
+    );
+  }),
+);
 
-afterAll(runTest(function* () {
-  if (!isMonorepo) {
-    return;
-  }
+afterAll(
+  runTest(function* () {
+    if (!isMonorepo) {
+      return;
+    }
 
-  yield* directory.close;
-}));
+    yield* directory.close;
+  }),
+);
 
 monorepoTest(
   "monorepo config selects exactly eleven rules with local policy references",
@@ -49,7 +73,10 @@ monorepoTest(
     expect(config.classification.provider).toBe("openrouter");
     expect(config.classification.model).toBe("typesafe/jev-1.13");
     expect(config.classification.apiKeyEnv).toBe("OPENROUTER_API_KEY");
-    expect(Object.keys(config.targets).sort()).toEqual(["documented-declaration", "named-function"]);
+    expect(Object.keys(config.targets).sort()).toEqual([
+      "documented-declaration",
+      "named-function",
+    ]);
     const rules = config.sections.flatMap((section) => section.rules);
     expect(rules.map((rule) => rule.id).sort()).toEqual([
       "comments.includes-decision-record",
@@ -67,15 +94,28 @@ monorepoTest(
 
     for (const rule of rules) {
       expect(rule.context).toEqual([]);
-      expect(rule.review.yesMeans).toBe(rule.id === "naming.describes-operation" ? "desirable" : "undesirable");
+      expect(rule.review.yesMeans).toBe(
+        rule.id === "naming.describes-operation" ? "desirable" : "undesirable",
+      );
     }
 
-    const references = new Set(rules.flatMap((rule) => rule.review.policy.map((ref) => ref.split("#")[0] ?? "")));
-    expect([...references].sort()).toEqual(["AGENTS.md", "docs/code-style.md"]);
-    expect(yield* Effect.forEach(references, (ref) => exists(new URL(ref, root)))).toEqual(
-      [...references].map(() => true),
+    const references = new Set(
+      rules.flatMap((rule) =>
+        rule.review.policy.map((ref) => ref.split("#")[0] ?? ""),
+      ),
     );
-    const policyLinks = new Set(rules.flatMap((rule) => rule.review.policy).filter((ref) => ref !== "AGENTS.md"));
+
+    expect([...references].sort()).toEqual(["AGENTS.md", "docs/code-style.md"]);
+    expect(
+      yield* Effect.forEach(references, (ref) => exists(new URL(ref, root))),
+    ).toEqual([...references].map(() => true));
+
+    const policyLinks = new Set(
+      rules
+        .flatMap((rule) => rule.review.policy)
+        .filter((ref) => ref !== "AGENTS.md"),
+    );
+
     expect([...policyLinks].sort()).toEqual([
       "docs/code-style.md#comments",
       "docs/code-style.md#diagnostics",
@@ -87,17 +127,15 @@ monorepoTest(
     ]);
     const policy = yield* readText(new URL("docs/code-style.md", root));
 
-    for (
-      const heading of [
-        "Comments",
-        "Diagnostics",
-        "Documentation",
-        "Duplication",
-        "Failure handling",
-        "Naming",
-        "Responsibilities",
-      ]
-    ) {
+    for (const heading of [
+      "Comments",
+      "Diagnostics",
+      "Documentation",
+      "Duplication",
+      "Failure handling",
+      "Naming",
+      "Responsibilities",
+    ]) {
       expect(policy).toContain(`## ${heading}\n`);
     }
   }),
@@ -110,8 +148,8 @@ monorepoTest(
       "pub/scute/src/ui.tsx",
       "pub/vantage-nvim/server/src/handler.ts",
       "pub/mushy-lint/src/check.ts",
-      "pub/lint/anti-slop-deno/src/index.ts",
-      "pub/lint/style-parity-deno/src/index.ts",
+      "pub/lint/cdk8s/index.ts",
+      "pub/lint/project-rules.ts",
       "pub/dotfiles-nix/mods/dotfiles/karabiner/src/index.ts",
       "priv/kube-home-lab/src/namespaces/home/apps/service.ts",
       "scripts/mono.ts",
@@ -143,7 +181,9 @@ monorepoTest(
       "pub/dotfiles-nix/mods/dotfiles/agents/pi/extensions/plugin.js",
     ];
 
-    expect(eligibleFiles({ config, files: [...admitted, ...excluded] })).toEqual(admitted.sort());
+    expect(
+      eligibleFiles({ config, files: [...admitted, ...excluded] }),
+    ).toEqual(admitted.sort());
   },
 );
 
@@ -151,7 +191,10 @@ for (const extension of ["ts", "tsx"]) {
   monorepoTest(
     `selected rules capture affirmative and negative labeled ${extension} examples without classifier calls`,
     runTest(function* () {
-      const source = fixture + (extension === "tsx" ? "\nconst Header = () => <h1>Ready</h1>;" : "");
+      const source =
+        fixture +
+        (extension === "tsx" ? "\nconst Header = () => <h1>Ready</h1>;" : "");
+
       const file = `pub/scute/src/rules.${extension}`;
       yield* writeText(join(cwd, file), source);
       const plan = yield* planAnalysis({ config, cwd, files: [file] });
@@ -160,33 +203,48 @@ for (const extension of ["ts", "tsx"]) {
       expect(ruleCoverage(plan).every((rule) => rule.eligible > 0)).toBe(true);
 
       for (const coverage of ruleCoverage(plan)) {
-        expect(labels.filter((label) => label.rule === coverage.rule).map((label) => label.expectedYes).sort()).toEqual(
-          [false, true],
-        );
+        expect(
+          labels
+            .filter((label) => label.rule === coverage.rule)
+            .map((label) => label.expectedYes)
+            .sort(),
+        ).toEqual([false, true]);
       }
 
       for (const label of labels) {
-        const evaluation = plan.evaluations.find((item) =>
-          item.rule === label.rule && item.state.code?.[0]?.includes(label.codeContains)
+        const evaluation = plan.evaluations.find(
+          (item) =>
+            item.rule === label.rule &&
+            item.state.code?.[0]?.includes(label.codeContains),
         );
 
         if (!evaluation) {
-          throw new Error(`Missing labeled evidence: ${label.rule} / ${label.codeContains}`);
+          throw new Error(
+            `Missing labeled evidence: ${label.rule} / ${label.codeContains}`,
+          );
         }
 
-        expect(config.sections.flatMap((section) => section.rules).find((rule) => rule.id === label.rule)?.score).toBe(
-          evaluation.question,
-        );
+        expect(
+          config.sections
+            .flatMap((section) => section.rules)
+            .find((rule) => rule.id === label.rule)?.score,
+        ).toBe(evaluation.question);
         expect(evaluation.state.code?.[0]).toContain("}");
         expect(evaluation.root).not.toBeNull();
-        const anchor = source.slice(evaluation.location.startIndex, evaluation.location.endIndex);
+
+        const anchor = source.slice(
+          evaluation.location.startIndex,
+          evaluation.location.endIndex,
+        );
 
         if (label.rule.startsWith("comments.")) {
           expect(anchor.startsWith("//")).toBe(true);
         } else if (label.rule === "docs.describes-internals") {
           expect(anchor.startsWith("/**")).toBe(true);
           expect(evaluation.state.comment?.[0]).toBe(anchor);
-          expect(evaluation.state.code?.[0]?.startsWith("export function")).toBe(true);
+          expect(
+            evaluation.state.code?.[0]?.startsWith("export function"),
+          ).toBe(true);
         } else {
           expect(evaluation.state.name?.[0]).toBe(anchor);
         }
@@ -220,35 +278,42 @@ class Helpers { constructor() {} format() { return 1; } #privateHelper() { retur
     yield* Effect.forEach(files, (file) => writeText(join(cwd, file), source));
     const plan = yield* planAnalysis({ config, cwd, files });
     expect(plan.issues).toEqual([]);
-    const named = plan.evaluations.filter((item) => item.rule === "naming.describes-operation");
-    expect([...new Set(named.map((item) => item.location.file))].sort()).toEqual([
-      "pub/scute/src/variants.ts",
-      "scripts/variants.ts",
-    ]);
-    expect(named.some((item) => item.state.name?.[0] === "constructor")).toBe(false);
 
-    for (
-      const name of [
-        "sequence",
-        "arrowHelper",
-        "expressionHelper",
-        "generatorHelper",
-        "parent",
-        "child",
-        "format",
-        "#privateHelper",
-      ]
-    ) {
+    const named = plan.evaluations.filter(
+      (item) => item.rule === "naming.describes-operation",
+    );
+
+    expect(
+      [...new Set(named.map((item) => item.location.file))].sort(),
+    ).toEqual(["pub/scute/src/variants.ts", "scripts/variants.ts"]);
+    expect(named.some((item) => item.state.name?.[0] === "constructor")).toBe(
+      false,
+    );
+
+    for (const name of [
+      "sequence",
+      "arrowHelper",
+      "expressionHelper",
+      "generatorHelper",
+      "parent",
+      "child",
+      "format",
+      "#privateHelper",
+    ]) {
       expect(named.some((item) => item.state.name?.[0] === name)).toBe(true);
     }
 
     expect(
-      plan.evaluations.some((item) =>
-        item.state.name?.[0] === "parent" && item.state.code?.[0]?.includes("const child")
+      plan.evaluations.some(
+        (item) =>
+          item.state.name?.[0] === "parent" &&
+          item.state.code?.[0]?.includes("const child"),
       ),
     ).toBe(true);
     expect(
-      ruleCoverage(plan).filter((rule) => rule.section === "source-functions").every((rule) => rule.excluded > 0),
+      ruleCoverage(plan)
+        .filter((rule) => rule.section === "source-functions")
+        .every((rule) => rule.excluded > 0),
     ).toBe(true);
   }),
 );
@@ -275,8 +340,15 @@ function outer() {
     const plan = yield* planAnalysis({ config, cwd, files: [file] });
     expect(plan.issues).toEqual([]);
     expect(plan.results).toEqual([]);
-    const failures = plan.evaluations.filter((item) => item.rule === "errors.hides-failure");
-    const diagnostics = plan.evaluations.filter((item) => item.rule === "diagnostics.exposes-secrets");
+
+    const failures = plan.evaluations.filter(
+      (item) => item.rule === "errors.hides-failure",
+    );
+
+    const diagnostics = plan.evaluations.filter(
+      (item) => item.rule === "diagnostics.exposes-secrets",
+    );
+
     expect(failures.map((item) => item.state.name?.[0]).sort()).toEqual([
       "inner",
       "outer",
@@ -284,13 +356,25 @@ function outer() {
       "rejected",
       "settled",
     ]);
-    expect(diagnostics.map((item) => item.state.name?.[0]).sort()).toEqual(["diagnostic", "logged", "raised"]);
+    expect(diagnostics.map((item) => item.state.name?.[0]).sort()).toEqual([
+      "diagnostic",
+      "logged",
+      "raised",
+    ]);
     const enclosing = failures.find((item) => item.state.name?.[0] === "outer");
     expect(enclosing?.state.code?.[0]).toContain("return inner;");
     expect(enclosing?.state.handler).toBeUndefined();
-    expect(diagnostics.find((item) => item.state.name?.[0] === "logged")?.state.method).toBeUndefined();
     expect(
-      ruleCoverage(plan).filter((rule) => ["errors.hides-failure", "diagnostics.exposes-secrets"].includes(rule.rule))
+      diagnostics.find((item) => item.state.name?.[0] === "logged")?.state
+        .method,
+    ).toBeUndefined();
+    expect(
+      ruleCoverage(plan)
+        .filter((rule) =>
+          ["errors.hides-failure", "diagnostics.exposes-secrets"].includes(
+            rule.rule,
+          ),
+        )
         .every((rule) => rule.excluded > 0),
     ).toBe(true);
   }),

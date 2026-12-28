@@ -29,7 +29,11 @@ export function rangesUseTheActualFilenameAndNewSide(): boolean {
   const result = parseUnifiedDiff(diff);
   const ranges = result.get(path);
 
-  return result.size === 1 && ranges !== undefined &&
+  return (
+    result.size === 1 &&
+    ranges !== undefined &&
     overlaps(ranges, 2, 2) === (edit !== "deletion") &&
-    !overlaps(ranges, 1, 1) && !overlaps(ranges, 3, 3);
+    !overlaps(ranges, 1, 1) &&
+    !overlaps(ranges, 3, 3)
+  );
 }

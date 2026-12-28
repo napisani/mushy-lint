@@ -20,16 +20,20 @@ const serve = Effect.gen(function* () {
         const failure = Cause.findErrorOption(cause);
 
         return Effect.succeed<PlanReply>({
-          error: Option.isSome(failure) ? failure.value.message : "Internal source planner failure.",
+          error: Option.isSome(failure)
+            ? failure.value.message
+            : "Internal source planner failure.",
         });
       }),
       Effect.flatMap((reply) => runner.send(port, reply)),
-    )
+    ),
   );
 });
 
 // Bun 1.3 does not dispatch worker messages while entry-module evaluation awaits.
-Effect.runFork(serve.pipe(Effect.provide([BunServices.layer, BunWorkerRunner.layer]))).addObserver((exit) => {
+Effect.runFork(
+  serve.pipe(Effect.provide([BunServices.layer, BunWorkerRunner.layer])),
+).addObserver((exit) => {
   if (Exit.isSuccess(exit)) {
     process.exit(0);
   }

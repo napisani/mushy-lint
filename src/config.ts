@@ -1,15 +1,39 @@
 import { Effect, Schema } from "effect";
 import { decodeYaml, readTextFile } from "./text.ts";
 
-const Name = Schema.String.check(Schema.isPattern(/\S/, { message: "name must not be blank" }));
-const Patterns = Schema.Array(Name).pipe(Schema.withDecodingDefaultKey(Effect.succeed([])));
-const Language = Schema.Literal("typescript");
-const QueryText = Schema.String.check(Schema.isPattern(/\S/, { message: "query must contain a pattern" }));
+const Name = Schema.String.check(
+  Schema.isPattern(/\S/, { message: "name must not be blank" }),
+);
 
-export const Target = Schema.Struct({ root: Name, location: Schema.optionalKey(Name), query: QueryText });
-const TargetDefinition = Target.mapFields((fields) => ({ ...fields, language: Language }));
+const Patterns = Schema.Array(Name).pipe(
+  Schema.withDecodingDefaultKey(Effect.succeed([])),
+);
+
+const Language = Schema.Literal("typescript");
+
+const QueryText = Schema.String.check(
+  Schema.isPattern(/\S/, { message: "query must contain a pattern" }),
+);
+
+export const Target = Schema.Struct({
+  root: Name,
+  location: Schema.optionalKey(Name),
+  query: QueryText,
+});
+
+const TargetDefinition = Target.mapFields((fields) => ({
+  ...fields,
+  language: Language,
+}));
+
 const Condition = Schema.Struct({ language: Language, query: QueryText });
-const FileSet = Schema.Struct({ include: Patterns, exclude: Patterns, includeGlobs: Patterns, excludeGlobs: Patterns });
+
+const FileSet = Schema.Struct({
+  include: Patterns,
+  exclude: Patterns,
+  includeGlobs: Patterns,
+  excludeGlobs: Patterns,
+});
 
 export const Review = Schema.Struct({
   yesMeans: Schema.Literals(["desirable", "undesirable", "neutral"]).pipe(
@@ -21,7 +45,9 @@ export const Review = Schema.Struct({
 const RuleDefinition = Schema.Struct({
   id: Name,
   target: Name,
-  score: Schema.String.check(Schema.isPattern(/\S/, { message: "score must contain a question" })),
+  score: Schema.String.check(
+    Schema.isPattern(/\S/, { message: "score must contain a question" }),
+  ),
   includeIf: Schema.optionalKey(Name),
   context: Patterns,
   files: Schema.optionalKey(Name),
@@ -35,14 +61,24 @@ const SectionDefinition = Schema.Struct({
   rules: Schema.NonEmptyArray(RuleDefinition),
 });
 
-export const Parallelism = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 40 }));
+export const Parallelism = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: 40 }),
+);
 
 export const ClassificationConfig = Schema.Struct({
-  provider: Schema.Literals(["typesafe", "openrouter"]).pipe(Schema.withDecodingDefaultKey(Effect.succeed("typesafe"))),
-  model: Schema.NonEmptyString.pipe(Schema.withDecodingDefaultKey(Effect.succeed("jev-latest"))),
+  provider: Schema.Literals(["typesafe", "openrouter"]).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("typesafe")),
+  ),
+  model: Schema.NonEmptyString.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("jev-latest")),
+  ),
   apiKeyEnv: Schema.optionalKey(Name),
-  concurrency: Parallelism.pipe(Schema.withDecodingDefaultKey(Effect.succeed(8))),
-  requestsPerSecond: Parallelism.pipe(Schema.withDecodingDefaultKey(Effect.succeed(40))),
+  concurrency: Parallelism.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(8)),
+  ),
+  requestsPerSecond: Parallelism.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(40)),
+  ),
   maxInputBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(256)).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(64000)),
   ),
@@ -59,29 +95,45 @@ export const ClassificationConfig = Schema.Struct({
 
 const Document = Schema.Struct({
   version: Schema.Literal(2),
-  classification: ClassificationConfig.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+  classification: ClassificationConfig.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({})),
+  ),
   maxPlanBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(256 * 1024 * 1024)),
   ),
-  globs: Schema.Record(Name, Schema.Array(Name)).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+  globs: Schema.Record(Name, Schema.Array(Name)).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({})),
+  ),
   fileSets: Schema.Record(Name, FileSet),
-  targets: Schema.Record(Name, TargetDefinition).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
-  conditions: Schema.Record(Name, Condition).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+  targets: Schema.Record(Name, TargetDefinition).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({})),
+  ),
+  conditions: Schema.Record(Name, Condition).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({})),
+  ),
   sections: Schema.NonEmptyArray(SectionDefinition),
 });
 
-function own<T>(entries: Readonly<Record<string, T>>, name: string): T | undefined {
+function own<T>(
+  entries: Readonly<Record<string, T>>,
+  name: string,
+): T | undefined {
   return Object.hasOwn(entries, name) ? entries[name] : undefined;
 }
 
-function undefinedGlobReferences(document: typeof Document.Type): Schema.FilterIssue[] {
+function undefinedGlobReferences(
+  document: typeof Document.Type,
+): Schema.FilterIssue[] {
   const issues: Schema.FilterIssue[] = [];
 
   for (const [name, files] of Object.entries(document.fileSets)) {
     for (const field of ["includeGlobs", "excludeGlobs"] as const) {
       for (const [index, ref] of files[field].entries()) {
         if (!Object.hasOwn(document.globs, ref)) {
-          issues.push({ path: ["fileSets", name, field, index], issue: `undefined globs: ${ref}` });
+          issues.push({
+            path: ["fileSets", name, field, index],
+            issue: `undefined globs: ${ref}`,
+          });
         }
       }
     }
@@ -90,71 +142,94 @@ function undefinedGlobReferences(document: typeof Document.Type): Schema.FilterI
   return issues;
 }
 
-export const ConfigDocument = Document.check(Schema.makeFilter((document) => {
-  const issues: Schema.FilterIssue[] = [];
+export const ConfigDocument = Document.check(
+  Schema.makeFilter((document) => {
+    const issues: Schema.FilterIssue[] = [];
 
-  function issue(path: (string | number)[], message: string): void {
-    issues.push({ path, issue: message });
-  }
-
-  if (Object.hasOwn(document.targets, "comment")) {
-    issue(["targets", "comment"], "comment is a reserved built-in target");
-  }
-
-  issues.push(...undefinedGlobReferences(document));
-  const names = new Set<string>();
-
-  for (const [index, section] of document.sections.entries()) {
-    const path = ["sections", index];
-
-    if (names.has(section.name)) {
-      issue([...path, "name"], "section names must be unique");
+    function issue(path: (string | number)[], message: string): void {
+      issues.push({ path, issue: message });
     }
 
-    names.add(section.name);
-    const files = own(document.fileSets, section.files);
-
-    if (!files) {
-      issue([...path, "files"], `undefined file set: ${section.files}`);
-    } else if (
-      files.include.length === 0 && !files.includeGlobs.some((ref) => (own(document.globs, ref)?.length ?? 0) > 0)
-    ) {
-      issue([...path, "files"], "section file set must include at least one pattern");
+    if (Object.hasOwn(document.targets, "comment")) {
+      issue(["targets", "comment"], "comment is a reserved built-in target");
     }
 
-    const ids = new Set<string>();
+    issues.push(...undefinedGlobReferences(document));
+    const names = new Set<string>();
 
-    for (const [ruleIndex, rule] of section.rules.entries()) {
-      const rulePath = [...path, "rules", ruleIndex];
+    for (const [index, section] of document.sections.entries()) {
+      const path = ["sections", index];
 
-      if (ids.has(rule.id)) {
-        issue([...rulePath, "id"], "rule ids must be unique within a section");
+      if (names.has(section.name)) {
+        issue([...path, "name"], "section names must be unique");
       }
 
-      ids.add(rule.id);
+      names.add(section.name);
+      const files = own(document.fileSets, section.files);
 
-      if (rule.target !== "comment" && !own(document.targets, rule.target)) {
-        issue([...rulePath, "target"], `undefined target: ${rule.target}`);
+      if (!files) {
+        issue([...path, "files"], `undefined file set: ${section.files}`);
+      } else if (
+        files.include.length === 0 &&
+        !files.includeGlobs.some(
+          (ref) => (own(document.globs, ref)?.length ?? 0) > 0,
+        )
+      ) {
+        issue(
+          [...path, "files"],
+          "section file set must include at least one pattern",
+        );
       }
 
-      if (rule.includeIf !== undefined && !own(document.conditions, rule.includeIf)) {
-        issue([...rulePath, "includeIf"], `undefined condition: ${rule.includeIf}`);
-      }
+      const ids = new Set<string>();
 
-      if (rule.files !== undefined) {
-        const exclusions = own(document.fileSets, rule.files);
+      for (const [ruleIndex, rule] of section.rules.entries()) {
+        const rulePath = [...path, "rules", ruleIndex];
 
-        if (!exclusions) {
-          issue([...rulePath, "files"], `undefined file set: ${rule.files}`);
-        } else if (exclusions.include.length > 0 || exclusions.includeGlobs.length > 0) {
-          issue([...rulePath, "files"], "rule file sets may only exclude files");
+        if (ids.has(rule.id)) {
+          issue(
+            [...rulePath, "id"],
+            "rule ids must be unique within a section",
+          );
+        }
+
+        ids.add(rule.id);
+
+        if (rule.target !== "comment" && !own(document.targets, rule.target)) {
+          issue([...rulePath, "target"], `undefined target: ${rule.target}`);
+        }
+
+        if (
+          rule.includeIf !== undefined &&
+          !own(document.conditions, rule.includeIf)
+        ) {
+          issue(
+            [...rulePath, "includeIf"],
+            `undefined condition: ${rule.includeIf}`,
+          );
+        }
+
+        if (rule.files !== undefined) {
+          const exclusions = own(document.fileSets, rule.files);
+
+          if (!exclusions) {
+            issue([...rulePath, "files"], `undefined file set: ${rule.files}`);
+          } else if (
+            exclusions.include.length > 0 ||
+            exclusions.includeGlobs.length > 0
+          ) {
+            issue(
+              [...rulePath, "files"],
+              "rule file sets may only exclude files",
+            );
+          }
         }
       }
     }
-  }
 
-  return issues;
-}));
+    return issues;
+  }),
+);
 
 function resolved<T>(entries: Readonly<Record<string, T>>, name: string): T {
   const value = own(entries, name);
@@ -168,10 +243,27 @@ function resolved<T>(entries: Readonly<Record<string, T>>, name: string): T {
 
 function resolveConfig(document: typeof ConfigDocument.Type) {
   const fileSets = Object.fromEntries(
-    Object.entries(document.fileSets).map(([name, files]) => [name, {
-      include: [...new Set([...files.include, ...files.includeGlobs.flatMap((ref) => resolved(document.globs, ref))])],
-      exclude: [...new Set([...files.exclude, ...files.excludeGlobs.flatMap((ref) => resolved(document.globs, ref))])],
-    }]),
+    Object.entries(document.fileSets).map(([name, files]) => [
+      name,
+      {
+        include: [
+          ...new Set([
+            ...files.include,
+            ...files.includeGlobs.flatMap((ref) =>
+              resolved(document.globs, ref),
+            ),
+          ]),
+        ],
+        exclude: [
+          ...new Set([
+            ...files.exclude,
+            ...files.excludeGlobs.flatMap((ref) =>
+              resolved(document.globs, ref),
+            ),
+          ]),
+        ],
+      },
+    ]),
   );
 
   return {
@@ -184,10 +276,15 @@ function resolveConfig(document: typeof ConfigDocument.Type) {
       files: resolved(fileSets, section.files),
       rules: section.rules.map((rule) => ({
         ...rule,
-        files: rule.files === undefined ? undefined : resolved(fileSets, rule.files),
-        includeIf: rule.includeIf === undefined
-          ? undefined
-          : { name: rule.includeIf, query: resolved(document.conditions, rule.includeIf).query },
+        files:
+          rule.files === undefined ? undefined : resolved(fileSets, rule.files),
+        includeIf:
+          rule.includeIf === undefined
+            ? undefined
+            : {
+                name: rule.includeIf,
+                query: resolved(document.conditions, rule.includeIf).query,
+              },
       })),
     })),
   };
@@ -206,12 +303,20 @@ export type ClassificationConfig = typeof ClassificationConfig.Type;
 const strictDecoding = { errors: "all", onExcessProperty: "error" } as const;
 
 /** Decode a v2 document before resolving references. */
-export const decodeConfigDocument = Schema.decodeUnknownEffect(ConfigDocument, strictDecoding);
+export const decodeConfigDocument = Schema.decodeUnknownEffect(
+  ConfigDocument,
+  strictDecoding,
+);
 
 /** Decode classifier settings and apply defaults without accepting misspelled fields. */
-export const decodeClassificationConfig = Schema.decodeUnknownSync(ClassificationConfig, strictDecoding);
+export const decodeClassificationConfig = Schema.decodeUnknownSync(
+  ClassificationConfig,
+  strictDecoding,
+);
 
-export const parseConfig = Effect.fn("Config.parse")(function* (yamlText: string) {
+export const parseConfig = Effect.fn("Config.parse")(function* (
+  yamlText: string,
+) {
   const yaml = yield* decodeYaml(yamlText);
 
   return resolveConfig(yield* decodeConfigDocument(yaml));

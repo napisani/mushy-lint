@@ -1,5 +1,5 @@
 {
-  "lockHash": "f8ac68c9357c2e78c8690d4702c097a7333f9c4b695697783438ed1d410398d5",
+  "lockHash": "28656a36e1745e3a03b7fdf22fb6bdf45a4629f2ade0d0c6fcf09208c5be6a95",
   "packages": {
     "@effect/platform-bun": {
       "url": "https://registry.npmjs.org/@effect/platform-bun/-/platform-bun-4.2.1.tgz",

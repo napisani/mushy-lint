@@ -15,7 +15,10 @@ const prepare = Effect.fnUntraced(function* () {
 
 const Manifest = Schema.Struct({
   lockHash: Schema.String,
-  packages: Schema.Record(Schema.String, Schema.Struct({ url: Schema.String, hash: Schema.String })),
+  packages: Schema.Record(
+    Schema.String,
+    Schema.Struct({ url: Schema.String, hash: Schema.String }),
+  ),
 });
 
 const fixture = {
@@ -31,7 +34,10 @@ function run(cwd: string, check = false) {
   return captureCommand({
     command: process.execPath,
     cwd,
-    args: [join(cwd, "scripts/generate-nix-deps.ts"), ...(check ? ["--check"] : [])],
+    args: [
+      join(cwd, "scripts/generate-nix-deps.ts"),
+      ...(check ? ["--check"] : []),
+    ],
   });
 }
 
@@ -63,7 +69,10 @@ test(
       join(cwd, "bun.lock"),
       JSON.stringify({
         ...fixture,
-        packages: { ...fixture.packages, dep: ["dep@1.0.0", "", { os: "darwin" }, "sha512-dep"] },
+        packages: {
+          ...fixture.packages,
+          dep: ["dep@1.0.0", "", { os: "darwin" }, "sha512-dep"],
+        },
       }),
     );
     const result = yield* run(cwd);
@@ -80,7 +89,10 @@ test(
       join(cwd, "bun.lock"),
       JSON.stringify({
         ...fixture,
-        packages: { ...fixture.packages, "dep/child": ["child@1.0.0", "", {}, "sha512-child"] },
+        packages: {
+          ...fixture.packages,
+          "dep/child": ["child@1.0.0", "", {}, "sha512-child"],
+        },
       }),
     );
     const result = yield* run(cwd);
@@ -95,7 +107,10 @@ test(
     const cwd = yield* prepare();
     yield* writeText(
       join(cwd, "bun.lock"),
-      JSON.stringify({ ...fixture, workspaces: { "": { dependencies: { "dep ": "1.0.0" } } } }),
+      JSON.stringify({
+        ...fixture,
+        workspaces: { "": { dependencies: { "dep ": "1.0.0" } } },
+      }),
     );
     const result = yield* run(cwd);
     expect(result.code).not.toBe(0);

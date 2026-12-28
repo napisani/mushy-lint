@@ -1,4 +1,6 @@
-type Placement = { kind: "oversized" } | { kind: "append" | "split"; id: string; bytes: number };
+type Placement =
+  | { kind: "oversized" }
+  | { kind: "append" | "split"; id: string; bytes: number };
 
 export function batchPlacement(
   count: number,

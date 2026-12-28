@@ -1,7 +1,9 @@
 import { Effect, FileSystem, Schema } from "effect";
 import { load, YAMLException } from "js-yaml";
 
-class InvalidYaml extends Schema.TaggedError<InvalidYaml>()("InvalidYaml", { message: Schema.String }) {}
+class InvalidYaml extends Schema.TaggedError<InvalidYaml>()("InvalidYaml", {
+  message: Schema.String,
+}) {}
 
 // Other parser reasons can contain input; only forward known fixed messages.
 const yamlReasons = new Set([
@@ -21,7 +23,9 @@ export const decodeYaml = Effect.fnUntraced(function* (text: string) {
         throw cause;
       }
 
-      const where = cause.mark ? ` at ${cause.mark.line + 1}:${cause.mark.column + 1}` : "";
+      const where = cause.mark
+        ? ` at ${cause.mark.line + 1}:${cause.mark.column + 1}`
+        : "";
 
       const reason = yamlReasons.has(cause.reason) ? `: ${cause.reason}` : "";
 

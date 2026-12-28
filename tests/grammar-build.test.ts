@@ -1,33 +1,77 @@
 import { expect, test } from "bun:test";
-import { Cause, Duration, Effect, Exit, Fiber, FileSystem, Schedule } from "effect";
+import {
+  Cause,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Schedule,
+} from "effect";
 import { join } from "node:path";
 import { captureCommand, runCommand } from "../src/command.ts";
-import { exists, readText, runTest, stageScriptFixture, writeText } from "./helpers.ts";
+import {
+  exists,
+  readText,
+  runTest,
+  stageScriptFixture,
+  writeText,
+} from "./helpers.ts";
 
-const buildFixture = Effect.fnUntraced(function* (mode: "ok" | "failure" | "invalid" | "fetch-failure") {
+const buildFixture = Effect.fnUntraced(function* (
+  mode: "ok" | "failure" | "invalid" | "fetch-failure",
+) {
   const fs = yield* FileSystem.FileSystem;
-  const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "mushy-build-grammar-" });
+
+  const cwd = yield* fs.makeTempDirectoryScoped({
+    prefix: "mushy-build-grammar-",
+  });
+
   const repo = join(cwd, "repo");
   const temp = join(cwd, "temp");
   yield* fs.makeDirectory(repo);
   yield* fs.makeDirectory(temp);
   yield* writeText(join(repo, "LICENSE"), "local grammar fixture\n");
   yield* writeText(join(repo, "grammar.js"), "ROOT GRAMMAR\n");
-  yield* writeText(join(repo, "typescript/grammar.js"), "TYPE SCRIPT GRAMMAR\n");
+  yield* writeText(
+    join(repo, "typescript/grammar.js"),
+    "TYPE SCRIPT GRAMMAR\n",
+  );
   yield* writeText(join(repo, "tsx/grammar.js"), "TSX GRAMMAR\n");
-  yield* Effect.forEach([["init", "-q"], ["add", "-A"], [
-    "-c",
-    "user.name=Fixture",
-    "-c",
-    "user.email=fixture@localhost",
-    "commit",
-    "-qm",
-    "fixture",
-  ]], (args) => runCommand({ command: "git", args, cwd: repo }));
-  const rev = (yield* runCommand({ command: "git", args: ["rev-parse", "HEAD"], cwd: repo })).trim();
+  yield* Effect.forEach(
+    [
+      ["init", "-q"],
+      ["add", "-A"],
+      [
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@localhost",
+        "commit",
+        "-qm",
+        "fixture",
+      ],
+    ],
+    (args) => runCommand({ command: "git", args, cwd: repo }),
+  );
+
+  const rev = (yield* runCommand({
+    command: "git",
+    args: ["rev-parse", "HEAD"],
+    cwd: repo,
+  })).trim();
+
   const remote = "https://grammar-fixture.invalid/local";
-  const variants = { "typescript.wasm": "typescript", "tsx.wasm": "tsx", "root.variant.wasm": "." };
-  const builds = mode === "invalid" ? { ...variants, "../out.wasm": "." } : variants;
+
+  const variants = {
+    "typescript.wasm": "typescript",
+    "tsx.wasm": "tsx",
+    "root.variant.wasm": ".",
+  };
+
+  const builds =
+    mode === "invalid" ? { ...variants, "../out.wasm": "." } : variants;
+
   yield* writeText(
     join(cwd, "grammars/grammars.json"),
     JSON.stringify({
@@ -58,7 +102,9 @@ const buildFixture = Effect.fnUntraced(function* (mode: "ok" | "failure" | "inva
       TMPDIR: temp,
       GIT_CONFIG_COUNT: "1",
       GIT_CONFIG_KEY_0: `url.file://${
-        mode === "fetch-failure" ? join(cwd, "nonexistent-pinned-repository") : repo
+        mode === "fetch-failure"
+          ? join(cwd, "nonexistent-pinned-repository")
+          : repo
       }.insteadOf`,
       GIT_CONFIG_VALUE_0: remote,
       GIT_ALLOW_PROTOCOL: "file",
@@ -76,14 +122,27 @@ test(
     const { cwd, result } = yield* buildFixture("ok");
     expect(result.code).toBe(0);
     expect(result.stderr).toContain("offline compiler notice");
-    expect(result.stdout.split("\n").slice(0, 2).map((line) => line.split(" from ")[0])).toEqual([
+    expect(
+      result.stdout
+        .split("\n")
+        .slice(0, 2)
+        .map((line) => line.split(" from ")[0]),
+    ).toEqual([
       "built typescript/typescript.wasm",
       "built typescript/tsx.wasm",
     ]);
-    expect(yield* readText(join(cwd, "grammars/typescript/LICENSE"))).toBe("local grammar fixture\n");
-    expect(yield* readText(join(cwd, "grammars/typescript/typescript.wasm"))).toBe("TYPE SCRIPT GRAMMAR\n");
-    expect(yield* readText(join(cwd, "grammars/typescript/tsx.wasm"))).toBe("TSX GRAMMAR\n");
-    expect(yield* readText(join(cwd, "grammars/typescript/root.variant.wasm"))).toBe("ROOT GRAMMAR\n");
+    expect(yield* readText(join(cwd, "grammars/typescript/LICENSE"))).toBe(
+      "local grammar fixture\n",
+    );
+    expect(
+      yield* readText(join(cwd, "grammars/typescript/typescript.wasm")),
+    ).toBe("TYPE SCRIPT GRAMMAR\n");
+    expect(yield* readText(join(cwd, "grammars/typescript/tsx.wasm"))).toBe(
+      "TSX GRAMMAR\n",
+    );
+    expect(
+      yield* readText(join(cwd, "grammars/typescript/root.variant.wasm")),
+    ).toBe("ROOT GRAMMAR\n");
   }),
 );
 
@@ -93,8 +152,12 @@ test(
     const { cwd, result } = yield* buildFixture("failure");
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain("tree-sitter exited 19");
-    expect(yield* readText(join(cwd, "compiler-invocations"))).toBe("typescript.wasm\n");
-    expect(yield* exists(join(cwd, "grammars/typescript/tsx.wasm"))).toBe(false);
+    expect(yield* readText(join(cwd, "compiler-invocations"))).toBe(
+      "typescript.wasm\n",
+    );
+    expect(yield* exists(join(cwd, "grammars/typescript/tsx.wasm"))).toBe(
+      false,
+    );
   }),
 );
 
@@ -102,21 +165,32 @@ test(
   "subprocess interruption escalates when the child ignores SIGTERM",
   runTest(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "mushy-child-shutdown-" });
+
+    const cwd = yield* fs.makeTempDirectoryScoped({
+      prefix: "mushy-child-shutdown-",
+    });
+
     const ready = join(cwd, "ready");
     const child = join(cwd, "resist.js");
     yield* writeText(
       child,
       `process.on("SIGTERM", () => {}); await Bun.write(${JSON.stringify(ready)}, "ready"); await Bun.sleep(3000);`,
     );
-    const fiber = yield* Effect.forkChild(captureCommand({ command: process.execPath, cwd, args: [child] }));
-    yield* Effect.repeat(exists(ready), { schedule: Schedule.spaced("10 millis"), until: (value) => value }).pipe(
-      Effect.timeout("2 seconds"),
+
+    const fiber = yield* Effect.forkChild(
+      captureCommand({ command: process.execPath, cwd, args: [child] }),
     );
+
+    yield* Effect.repeat(exists(ready), {
+      schedule: Schedule.spaced("10 millis"),
+      until: (value) => value,
+    }).pipe(Effect.timeout("2 seconds"));
     const [elapsed] = yield* Effect.timed(Fiber.interrupt(fiber));
     const exit = yield* Fiber.await(fiber);
     expect(Duration.toMillis(elapsed)).toBeLessThan(2000);
-    expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+    expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(
+      true,
+    );
   }),
 );
 

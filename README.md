@@ -52,8 +52,8 @@ version 2 is required; there is no version-1 compatibility reader.
 
 The public repository is [napisani/mushy-lint](https://github.com/napisani/mushy-lint),
 mirrored from `pub/mushy-lint/` in the monorepo. The package is not published to npm.
-Use Bun 1.4.2 or newer to install from the lockfile; CI uses Bun 1.5.0. With
-dependencies already installed, the source CLI runs on Bun 1.3.0 or newer.
+Use Bun 1.5.0, the version used in CI, for development checks. With dependencies
+already installed, the source CLI runs on Bun 1.3.0 or newer.
 
 ```bash
 git clone https://github.com/napisani/mushy-lint.git
@@ -948,10 +948,9 @@ schema validation and config resolution agree on file sets, globs, targets,
 and conditions.
 
 
-From the package directory:
+From the package directory with Bun 1.5.0 on `PATH`:
 
 ```bash
-nix develop
 bun install --frozen-lockfile
 bun run typecheck
 bun run lint
@@ -960,7 +959,8 @@ bun run build:bin
 ```
 
 From the monorepo root, run `make check FILTER=mushy-lint` and
-`make lint FILTER=mushy-lint`. The monorepo-config integration tests run only in
+`make lint FILTER=mushy-lint`. The lint gate also checks formatting without
+rewriting files. The monorepo-config integration tests run only in
 a monorepo checkout; standalone package tests do not require the monorepo's
 configuration or policy documents.
 

@@ -4,7 +4,11 @@ import { expect, test } from "bun:test";
 import { reviewLedger } from "../src/artifacts.ts";
 import { classifyPlan, planAnalysis } from "../src/check.ts";
 import { parseConfig } from "../src/config.ts";
-import type { Classification, ClassificationRun, ClassificationTask } from "../src/model.ts";
+import type {
+  Classification,
+  ClassificationRun,
+  ClassificationTask,
+} from "../src/model.ts";
 
 const Labels = Schema.Struct({
   examples: Schema.Array(
@@ -54,7 +58,11 @@ sections:
 test(
   "labeled regression examples have real complete extraction and anchors",
   runTest(function* () {
-    const labels = yield* readJson(Labels, new URL("./fixtures/review-labels.json", import.meta.url));
+    const labels = yield* readJson(
+      Labels,
+      new URL("./fixtures/review-labels.json", import.meta.url),
+    );
+
     const config = yield* parseConfig(configText);
 
     const plan = yield* planAnalysis({
@@ -68,8 +76,9 @@ test(
     expect(plan.evaluations).toHaveLength(labels.examples.length);
 
     for (const label of labels.examples) {
-      const evaluation = plan.evaluations.find((item) =>
-        item.rule === label.rule && item.location.startLine === label.line
+      const evaluation = plan.evaluations.find(
+        (item) =>
+          item.rule === label.rule && item.location.startLine === label.line,
       );
 
       expect(evaluation !== undefined).toBe(label.expectedEligible);
@@ -84,14 +93,21 @@ test(
       classify: (tasks: readonly ClassificationTask[]) =>
         Effect.sync<ClassificationRun>(() => {
           return {
-            outcomes: tasks.map((task) => ({ id: task.id, status: "evaluated", score: 0.89, executionId: "fixture" })),
-            executions: [{
-              id: "fixture",
-              provider: "fixture",
-              requestedModel: "fixture",
-              attempts: 1,
-              status: "succeeded",
-            }],
+            outcomes: tasks.map((task) => ({
+              id: task.id,
+              status: "evaluated",
+              score: 0.89,
+              executionId: "fixture",
+            })),
+            executions: [
+              {
+                id: "fixture",
+                provider: "fixture",
+                requestedModel: "fixture",
+                attempts: 1,
+                status: "succeeded",
+              },
+            ],
           };
         }),
     };
@@ -100,8 +116,15 @@ test(
     const ledger = reviewLedger(report);
     expect(ledger).toHaveLength(3);
     expect(ledger.every((row) => row.decision === null)).toBe(true);
-    expect(ledger.every((row) => "score" in row.assessment && row.assessment.score === 0.89)).toBe(true);
-    expect(labels.examples[0]).toMatchObject({ expectedYes: false, expectedDecision: "address" });
+    expect(
+      ledger.every(
+        (row) => "score" in row.assessment && row.assessment.score === 0.89,
+      ),
+    ).toBe(true);
+    expect(labels.examples[0]).toMatchObject({
+      expectedYes: false,
+      expectedDecision: "address",
+    });
   }),
 );
 

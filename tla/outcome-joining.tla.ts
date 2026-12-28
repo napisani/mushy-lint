@@ -79,18 +79,22 @@ export function everyPlannedIdEndsInExactlyOneResult(): boolean {
   }
 
   const result = joinOutcomes(plan, {
-    executions: [{
-      id: "run",
-      provider: "fixture",
-      attempts: 1,
-      requestedModel: "test",
-      status: "succeeded",
-    }],
+    executions: [
+      {
+        id: "run",
+        provider: "fixture",
+        attempts: 1,
+        requestedModel: "test",
+        status: "succeeded",
+      },
+    ],
     outcomes,
   });
 
-  return result.results.map((item) => item.id).join() === "one,two" &&
+  return (
+    result.results.map((item) => item.id).join() === "one,two" &&
     result.results.filter((item) => item.status === "evaluated").length ===
       (variant === "valid" ? 2 : 1) &&
-    result.issues.length === Number(variant === "unknown");
+    result.issues.length === Number(variant === "unknown")
+  );
 }

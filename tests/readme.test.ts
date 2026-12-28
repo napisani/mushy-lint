@@ -1,8 +1,19 @@
 import { Effect } from "effect";
-import { decodeJson, readText, runTest, suiteDirectory, writeText } from "./helpers.ts";
+import {
+  decodeJson,
+  readText,
+  runTest,
+  suiteDirectory,
+  writeText,
+} from "./helpers.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
-import { ClassificationConfig, ConfigDocument, decodeClassificationConfig, parseConfig } from "../src/config.ts";
+import {
+  ClassificationConfig,
+  ConfigDocument,
+  decodeClassificationConfig,
+  parseConfig,
+} from "../src/config.ts";
 import { planAnalysis } from "../src/check.ts";
 import { EvidenceState } from "../src/model.ts";
 import { ruleCoverage } from "../src/report.ts";
@@ -14,17 +25,27 @@ let snippets: string[];
 const directory = suiteDirectory("mushy-readme-");
 let cwd: string;
 
-beforeAll(runTest(function* () {
-  cwd = yield* directory.create;
-  readme = yield* readText(new URL("../README.md", import.meta.url));
-  fullYaml = yield* readText(new URL("../examples/full.yaml", import.meta.url));
-  yamlBlocks = [...readme.matchAll(/```yaml\n(version: 2\n[\s\S]*?)\n```/g)].map((match) => match[1] ?? "");
-  snippets = [...readme.matchAll(/```ts\n([\s\S]*?)\n```/g)].map((match) => match[1] ?? "");
-}));
+beforeAll(
+  runTest(function* () {
+    cwd = yield* directory.create;
+    readme = yield* readText(new URL("../README.md", import.meta.url));
+    fullYaml = yield* readText(
+      new URL("../examples/full.yaml", import.meta.url),
+    );
+    yamlBlocks = [
+      ...readme.matchAll(/```yaml\n(version: 2\n[\s\S]*?)\n```/g),
+    ].map((match) => match[1] ?? "");
+    snippets = [...readme.matchAll(/```ts\n([\s\S]*?)\n```/g)].map(
+      (match) => match[1] ?? "",
+    );
+  }),
+);
 
-afterAll(runTest(function* () {
-  yield* directory.close;
-}));
+afterAll(
+  runTest(function* () {
+    yield* directory.close;
+  }),
+);
 
 function documentedFields(heading: string): string[] {
   const start = readme.indexOf(`### ${heading}\n`);
@@ -35,8 +56,13 @@ function documentedFields(heading: string): string[] {
 
   const end = readme.indexOf("\n### ", start + 1);
 
-  return [...readme.slice(start, end < 0 ? undefined : end).matchAll(/^\| `([^`]+)` \|/gm)]
-    .map((match) => match[1] ?? "").sort();
+  return [
+    ...readme
+      .slice(start, end < 0 ? undefined : end)
+      .matchAll(/^\| `([^`]+)` \|/gm),
+  ]
+    .map((match) => match[1] ?? "")
+    .sort();
 }
 
 test(
@@ -76,7 +102,9 @@ test("README reference and full example cover every supported configuration fiel
     ["review", Object.keys(rule.review.to.fields)],
   ] satisfies [string, string[]][];
 
-  const exampleKeys = new Set([...fullYaml.matchAll(/^\s*(?:-\s+)?(\w+):/gm)].map((match) => match[1]));
+  const exampleKeys = new Set(
+    [...fullYaml.matchAll(/^\s*(?:-\s+)?(\w+):/gm)].map((match) => match[1]),
+  );
 
   for (const [heading, fields] of expected) {
     expect(documentedFields(heading)).toEqual(fields.sort());
@@ -87,13 +115,22 @@ test("README reference and full example cover every supported configuration fiel
 test(
   "README operational defaults match the runtime schema",
   runTest(function* () {
-    const table = readme.split("### classification\n")[1]?.split("\n### ")[0] ?? "";
-    const rows = [...table.matchAll(/^\| `([^`]+)` \| [^\n]+? \| `([^`]+)` \|$/gm)];
+    const table =
+      readme.split("### classification\n")[1]?.split("\n### ")[0] ?? "";
+
+    const rows = [
+      ...table.matchAll(/^\| `([^`]+)` \| [^\n]+? \| `([^`]+)` \|$/gm),
+    ];
+
     const defaults = decodeClassificationConfig({});
     expect(rows).toHaveLength(Object.keys(defaults).length);
 
     for (const row of rows) {
-      expect(Object.entries(defaults).find(([field]) => field === row[1])?.[1]?.toString()).toBe(row[2]);
+      expect(
+        Object.entries(defaults)
+          .find(([field]) => field === row[1])?.[1]
+          ?.toString(),
+      ).toBe(row[2]);
     }
 
     const maxPlanBytes = (yield* parseConfig(yamlBlocks[0] ?? "")).maxPlanBytes;
@@ -140,42 +177,78 @@ class Store {
 }
 `;
 
-      const source = snippets.join("\n") + "\n" + variants +
+      const source =
+        snippets.join("\n") +
+        "\n" +
+        variants +
         (extension === "tsx" ? "\nconst Header = () => <h1>Ready</h1>;" : "");
 
-      const files = [`src/review.${extension}`, `src/review.test.${extension}`, `tests/e2e/review.spec.${extension}`];
-      yield* Effect.forEach(files, (file) => writeText(join(cwd, file), source));
-      const plan = yield* planAnalysis({ config: yield* parseConfig(fullYaml), cwd, files });
+      const files = [
+        `src/review.${extension}`,
+        `src/review.test.${extension}`,
+        `tests/e2e/review.spec.${extension}`,
+      ];
+
+      yield* Effect.forEach(files, (file) =>
+        writeText(join(cwd, file), source),
+      );
+
+      const plan = yield* planAnalysis({
+        config: yield* parseConfig(fullYaml),
+        cwd,
+        files,
+      });
+
       expect(plan.issues).toEqual([]);
       expect(plan.results).toEqual([]);
       expect(ruleCoverage(plan).every((rule) => rule.eligible > 0)).toBe(true);
       expect(ruleCoverage(plan)).toHaveLength(8);
-      const naming = plan.evaluations.filter((evaluation) => evaluation.rule === "naming.describes-operation");
-      expect(naming.some((evaluation) => evaluation.state.name?.[0] === "constructor")).toBe(false);
-      expect(naming.some((evaluation) => evaluation.state.name?.[0] === "generate")).toBe(true);
+
+      const naming = plan.evaluations.filter(
+        (evaluation) => evaluation.rule === "naming.describes-operation",
+      );
+
       expect(
-        naming.every((evaluation) =>
-          source.slice(evaluation.location.startIndex, evaluation.location.endIndex) === evaluation.state.name?.[0]
+        naming.some(
+          (evaluation) => evaluation.state.name?.[0] === "constructor",
+        ),
+      ).toBe(false);
+      expect(
+        naming.some((evaluation) => evaluation.state.name?.[0] === "generate"),
+      ).toBe(true);
+      expect(
+        naming.every(
+          (evaluation) =>
+            source.slice(
+              evaluation.location.startIndex,
+              evaluation.location.endIndex,
+            ) === evaluation.state.name?.[0],
         ),
       ).toBe(true);
       expect(
-        plan.evaluations.filter((evaluation) => evaluation.rule === "errors.hides-failure").every((evaluation) =>
-          evaluation.state.code?.[0]?.includes("catch")
+        plan.evaluations
+          .filter((evaluation) => evaluation.rule === "errors.hides-failure")
+          .every((evaluation) => evaluation.state.code?.[0]?.includes("catch")),
+      ).toBe(true);
+      expect(
+        plan.evaluations.some(
+          (evaluation) =>
+            evaluation.rule === "e2e.sleeps-for-state" &&
+            evaluation.state.code?.[0]?.includes("waitForTimeout"),
         ),
       ).toBe(true);
       expect(
-        plan.evaluations.some((evaluation) =>
-          evaluation.rule === "e2e.sleeps-for-state" && evaluation.state.code?.[0]?.includes("waitForTimeout")
-        ),
+        plan.evaluations
+          .filter((evaluation) => evaluation.rule === "logging.omits-context")
+          .every((evaluation) =>
+            evaluation.state.code?.[0]?.includes("invoiceId"),
+          ),
       ).toBe(true);
       expect(
-        plan.evaluations.filter((evaluation) => evaluation.rule === "logging.omits-context").every((evaluation) =>
-          evaluation.state.code?.[0]?.includes("invoiceId")
-        ),
-      ).toBe(true);
-      expect(
-        plan.evaluations.some((evaluation) =>
-          evaluation.rule === "errors.hides-failure" && evaluation.location.file.includes(".test.")
+        plan.evaluations.some(
+          (evaluation) =>
+            evaluation.rule === "errors.hides-failure" &&
+            evaluation.location.file.includes(".test."),
         ),
       ).toBe(false);
     }),

@@ -30,9 +30,14 @@ function headerPath(field: string): string {
       return escapes.get(escaped.slice(1)) ?? escaped.slice(1);
     }
 
-    const bytes = escaped.slice(1).split("\\").map((octal) => Number.parseInt(octal, 8));
+    const bytes = escaped
+      .slice(1)
+      .split("\\")
+      .map((octal) => Number.parseInt(octal, 8));
 
-    return new TextDecoder("utf-8", { ignoreBOM: true }).decode(Uint8Array.from(bytes));
+    return new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+      Uint8Array.from(bytes),
+    );
   });
 }
 
@@ -89,6 +94,10 @@ export function parseUnifiedDiff(diff: string): ChangedLines {
   return changed;
 }
 
-export function overlaps(ranges: LineRange[], start: number, end: number): boolean {
+export function overlaps(
+  ranges: LineRange[],
+  start: number,
+  end: number,
+): boolean {
   return ranges.some((r) => r.start <= end && start <= r.end);
 }

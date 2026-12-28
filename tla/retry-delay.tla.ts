@@ -21,6 +21,8 @@ const exponential: Record<Attempt, number> = {
 };
 
 export function honorsTheRetryAfterWithoutRemovingTheLocalBackoff(): boolean {
-  return retryDelay(attempt, retryAfter) ===
-    Math.max(exponential[attempt], retryAfter);
+  return (
+    retryDelay(attempt, retryAfter) ===
+    Math.max(exponential[attempt], retryAfter)
+  );
 }

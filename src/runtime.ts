@@ -15,9 +15,16 @@ const launch = Runtime.makeRunMain(({ fiber, teardown }) => {
   const interrupt = (status: number) => {
     if (deadline === undefined) {
       const annotations = Context.make(Runtime.InterruptExitCode, status);
-      const interrupted = Exit.failCause(Cause.annotate(Cause.interrupt(fiber.id), annotations));
+
+      const interrupted = Exit.failCause(
+        Cause.annotate(Cause.interrupt(fiber.id), annotations),
+      );
+
       // A blocked OS call can keep an uninterruptible finalizer from returning.
-      deadline = setTimeout(() => teardown(interrupted, (code) => process.exit(code)), 7000);
+      deadline = setTimeout(
+        () => teardown(interrupted, (code) => process.exit(code)),
+        7000,
+      );
       fiber.interruptUnsafe(fiber.id, annotations);
     }
   };
@@ -45,7 +52,10 @@ const launch = Runtime.makeRunMain(({ fiber, teardown }) => {
 });
 
 /** Run the CLI and deliver pending host signals before resolving its exit. */
-export function runMain<A, E>(program: Effect.Effect<A, E>, options?: Parameters<typeof launch<A, E>>[1]) {
+export function runMain<A, E>(
+  program: Effect.Effect<A, E>,
+  options?: Parameters<typeof launch<A, E>>[1],
+) {
   // Bun dispatches signal callbacks only after yielding to the host event loop.
   const drainSignals = Effect.callback<void>((resume) => {
     setImmediate(() => resume(Effect.void));

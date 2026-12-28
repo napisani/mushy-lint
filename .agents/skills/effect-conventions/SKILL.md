@@ -22,11 +22,11 @@ fallback result libraries, schema choices and install commands.
   local conventions until an explicit port. An unrelated fix, review or test
   does not authorize dependency, schema, compiler or framework changes.
 - **Effect setup:** consult `effect-ts`. Install only in the owning project,
-  never at the monorepo root for documentation. For Deno use pinned npm imports
-  and the project lock. Keep published packages self-contained.
+  never at the monorepo root for documentation. Use the owning manifest and
+  frozen lock. Keep published packages self-contained.
 - **Before writing Effect:** read the resolved `effect/AGENTS.md` in full and
   follow the relevant examples. Check unfamiliar signatures in its `src/`.
-  If there is no `node_modules`, locate the package with `deno info` or use
+  If there is no `node_modules`, install the owner's frozen lock or consult
   `https://unpkg.com/effect@<locked-version>/AGENTS.md` and matching source.
   Treat missing documentation, prerelease examples and unstable APIs as reasons
   to verify the exact version, not to guess or install a newer one.
@@ -37,7 +37,7 @@ Check the TypeScript version first (7+ uses tsgo). With the plugin installed
 and configured, run the local `effect-language-service diagnostics --project
 tsconfig.json` and confirm it actually checked the intended files. Zero
 checked files is not a pass. Prefer this to patching the compiler. Editor
-diagnostics do not replace the project's typecheck, Deno or lint gates.
+diagnostics do not replace the project's typecheck or lint gates.
 
 ## Design one operation
 

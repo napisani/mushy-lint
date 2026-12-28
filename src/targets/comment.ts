@@ -17,7 +17,8 @@ export interface CommentTarget {
 }
 
 // Tool directives are not prose, so no semantic rule applies to them.
-const DIRECTIVE = /^\s*(eslint-|oxlint-|biome-ignore|prettier-ignore|@ts-|istanbul |c8 |\/\s*<reference)/;
+const DIRECTIVE =
+  /^\s*(eslint-|oxlint-|biome-ignore|prettier-ignore|@ts-|istanbul |c8 |\/\s*<reference)/;
 
 interface CommentRun {
   style: CommentStyle;
@@ -49,7 +50,11 @@ function commentText(run: CommentRun): string {
 function isTrailing(node: Node): boolean {
   const previous = node.previousNamedSibling;
 
-  return previous !== null && previous.type !== "comment" && previous.endPosition.row === node.startPosition.row;
+  return (
+    previous !== null &&
+    previous.type !== "comment" &&
+    previous.endPosition.row === node.startPosition.row
+  );
 }
 
 function continuesRun(run: CommentRun, node: Node): boolean {
@@ -70,7 +75,11 @@ function annotatedCode(first: Node, last: Node): Node | null {
   // A trailing comment annotates the code on its own line, not whatever follows.
   const previous = first.previousNamedSibling;
 
-  if (previous && previous.type !== "comment" && previous.endPosition.row === first.startPosition.row) {
+  if (
+    previous &&
+    previous.type !== "comment" &&
+    previous.endPosition.row === first.startPosition.row
+  ) {
     return previous;
   }
 
@@ -85,14 +94,25 @@ function annotatedCode(first: Node, last: Node): Node | null {
 
 function enclosingOperation(comment: Node): Node | null {
   // An end-of-body comment needs the enclosing operation, not an unrelated outer sibling.
-  for (let parent = comment.parent; parent && parent.type !== "program"; parent = parent.parent) {
-    if (parent.type === "arrow_function" || parent.type === "function_expression") {
-      const call = parent.parent?.type === "arguments" ? parent.parent.parent : null;
+  for (
+    let parent = comment.parent;
+    parent && parent.type !== "program";
+    parent = parent.parent
+  ) {
+    if (
+      parent.type === "arrow_function" ||
+      parent.type === "function_expression"
+    ) {
+      const call =
+        parent.parent?.type === "arguments" ? parent.parent.parent : null;
 
       return call?.type === "call_expression" ? call : parent;
     }
 
-    if (parent.type === "catch_clause" && parent.parent?.type === "try_statement") {
+    if (
+      parent.type === "catch_clause" &&
+      parent.parent?.type === "try_statement"
+    ) {
       return parent.parent;
     }
 
@@ -113,7 +133,10 @@ function enclosingOperation(comment: Node): Node | null {
       return parent;
     }
 
-    if (parent.type === "statement_block" && parent.parent?.type === "program") {
+    if (
+      parent.type === "statement_block" &&
+      parent.parent?.type === "program"
+    ) {
       return parent;
     }
   }
@@ -131,7 +154,10 @@ function inError(node: Node): boolean {
   return false;
 }
 
-export function commentTargets(input: { file: string; tree: Tree }): CommentTarget[] {
+export function commentTargets(input: {
+  file: string;
+  tree: Tree;
+}): CommentTarget[] {
   const runs: CommentRun[] = [];
 
   for (const node of input.tree.rootNode.descendantsOfType("comment")) {
@@ -170,7 +196,9 @@ export function commentTargets(input: { file: string; tree: Tree }): CommentTarg
       code: code?.text ?? null,
       root: code,
       nodes: run.nodes,
-      parseError: run.nodes.some(inError) || (code !== null && (code.hasError || inError(code))),
+      parseError:
+        run.nodes.some(inError) ||
+        (code !== null && (code.hasError || inError(code))),
     });
   }
 

@@ -58,13 +58,15 @@ function coverage() {
   const plan: AnalysisPlan = {
     classification: { provider: "fixture", model: "fixture" },
     sampling: { mode: "all", files: ["a.ts"], candidates: 1 },
-    sources: [{
-      file: "a.ts",
-      sha256: null,
-      bytes: null,
-      targets: 2,
-      exclusions: [],
-    }],
+    sources: [
+      {
+        file: "a.ts",
+        sha256: null,
+        bytes: null,
+        targets: 2,
+        exclusions: [],
+      },
+    ],
     rules: [rule("first"), rule("second")],
     evaluations: [],
     results: [],
@@ -118,21 +120,25 @@ export function eachTargetBelongsToOneSection(): boolean {
   const { planned } = coverage();
   const [a, b] = planned;
 
-  return a?.eligible ===
+  return (
+    a?.eligible ===
       Number(first !== "excluded") +
         Number(sameSection && second !== "excluded") &&
     b?.eligible === Number(!sameSection && second !== "excluded") &&
-    planned.reduce((sum, row) => sum + row.eligible + row.excluded, 0) === 2;
+    planned.reduce((sum, row) => sum + row.eligible + row.excluded, 0) === 2
+  );
 }
 
 export function terminalReportKeepsSuccessAndFailureSeparate(): boolean {
   const { terminal } = coverage();
 
-  return terminal.every((row) =>
-    row.eligible === row.evaluated + row.notEvaluated
-  ) &&
+  return (
+    terminal.every(
+      (row) => row.eligible === row.evaluated + row.notEvaluated,
+    ) &&
     terminal.reduce((sum, row) => sum + row.evaluated, 0) ===
       Number(first === "evaluated") + Number(second === "evaluated") &&
     terminal.reduce((sum, row) => sum + row.notEvaluated, 0) ===
-      Number(first === "not_evaluated") + Number(second === "not_evaluated");
+      Number(first === "not_evaluated") + Number(second === "not_evaluated")
+  );
 }
